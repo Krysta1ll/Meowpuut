@@ -29,7 +29,7 @@ mkdir -p .build "$APP/Contents/MacOS" "$APP/Contents/Resources/Modules"
 if [ -z "${MEOWPUUT_LEXICON_DIR:-}" ]; then
   bash Engine/scripts/build-lexicon.sh "$LEXICON"
 fi
-for file in mimo_base.bin mimo_jp.bin mimo_pairs.bin mimo_trigrams.bin mimo_assoc.bin associations.json language-evidence.sqlite; do
+for file in mimo_base.bin mimo_jp.bin mimo_pairs.bin mimo_trigrams.bin mimo_nlm.bin mimo_assoc.bin associations.json language-evidence.sqlite; do
   cp "$LEXICON/$file" "$APP/Contents/Resources/"
 done
 # The list of words the keyboard never offers by itself (Sources/NeverVolunteer.swift), as hashes: the lexicon
@@ -57,10 +57,10 @@ cp assets/brand/paper/grain.png "$APP/Contents/Resources/paper_grain.png"
 # App-page fonts and their licences (scripts/subset_app_fonts.py); PaperFont registers them in the Studio only.
 mkdir -p "$APP/Contents/Resources/Fonts"
 cp Resources/Fonts/* "$APP/Contents/Resources/Fonts/"
-# The 字景 candidate window's type: 俐方體 11 and the fusion face behind it (SIL OFL 1.1, THIRD_PARTY.md §10), the same
-# files Android ships (scripts/subset_glyph_fonts.py), and their licence text.
-cp Android/app/src/main/assets/fonts/pixel_a.ttf Android/app/src/main/assets/fonts/pixel_b.otf "$APP/Contents/Resources/Fonts/"
-cp Android/app/src/main/assets/font-licenses/OFL-pixel-fonts.txt "$APP/Contents/Resources/Licenses/OFL-pixel-fonts.txt"
+# The 字景 candidate window's type: 俐方體 11 and the fusion face behind it (SIL OFL 1.1, THIRD_PARTY.md §10),
+# shared with Windows/UI/Assets/fonts (scripts/subset_glyph_fonts.py), and their licence text.
+cp Windows/UI/Assets/fonts/pixel_a.ttf Windows/UI/Assets/fonts/pixel_b.otf "$APP/Contents/Resources/Fonts/"
+cp Windows/UI/Assets/fonts/OFL-pixel-fonts.txt "$APP/Contents/Resources/Licenses/OFL-pixel-fonts.txt"
 .build/icon assets/brand/MeowpuutMark.png .build/Meowpuut.iconset
 iconutil -c icns .build/Meowpuut.iconset -o "$APP/Contents/Resources/Meowpuut.icns"
 cp .build/MeowpuutCatTemplate.tiff "$APP/Contents/Resources/"

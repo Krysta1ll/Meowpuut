@@ -142,6 +142,20 @@ final class NativeBackend: InputBackend {
         }
         return lexicon
     }
+    /// Attaches the bundled Stage-2B INT8 neural reranker (`mimo_nlm.bin`),
+    /// read in place and unmapped by the release callback.
+    private static func withNlm(_ lexicon: OpaquePointer) -> OpaquePointer {
+        if let url = Bundle.main.url(forResource: "mimo_nlm", withExtension: "bin"),
+           let file = MappedFile(url: url) {
+            _ = mpn_lexicon_attach_nlm(
+                lexicon, file.base.assumingMemoryBound(to: CChar.self), file.size,
+                { context in
+                    guard let context else { return }
+                    Unmanaged<MappedFile>.fromOpaque(context).release()
+                }, Unmanaged.passRetained(file).toOpaque())
+        }
+        return lexicon
+    }
     /// Attaches the bundled script-aware cross-word association table (`mimo_assoc.bin`),
     /// read in place and unmapped by the release callback.
     private static func withAssoc(_ lexicon: OpaquePointer) -> OpaquePointer {
@@ -164,10 +178,10 @@ final class NativeBackend: InputBackend {
         defer { lock.unlock() }
         let lexicon: OpaquePointer?
         if mode == .pinyin || mode == .nineKey {
-            if pinyinLexicon == nil { pinyinLexicon = load("native-pinyin", pinyin: true).map(withPairs).map(withTrigrams).map(withAssoc) }
+            if pinyinLexicon == nil { pinyinLexicon = load("native-pinyin", pinyin: true).map(withPairs).map(withTrigrams).map(withNlm).map(withAssoc) }
             lexicon = pinyinLexicon
         } else {
-            if zhuyinLexicon == nil { zhuyinLexicon = load("native-zhuyin", pinyin: false).map(withPairs).map(withTrigrams).map(withAssoc) }
+            if zhuyinLexicon == nil { zhuyinLexicon = load("native-zhuyin", pinyin: false).map(withPairs).map(withTrigrams).map(withNlm).map(withAssoc) }
             lexicon = zhuyinLexicon
         }
         return lexicon.flatMap { mode == .nineKey ? mpn_nine_key_session_create($0) : mpn_session_create($0) }
