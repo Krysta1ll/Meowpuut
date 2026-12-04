@@ -95,8 +95,9 @@ OHOS_SDK=/path/to/OpenHarmony/Sdk bash scripts/build-harmony.sh --prepare
 DevEco 构建时，`entry/build-profile.json5` 的 `externalNativeOptions` 会调用
 `CMakeLists.txt`，把 `libmeowpuut_ffi.a` 与 `napi_init.cpp` 链成 `libmeowpuut_napi.so`。
 
-> 注：HarmonyOS 平台层整体位于本目录，与 `crates/`（Rust 核心）、`Android/`、`Windows/` 等并列，
-> 同属 Meowpuut 主仓库；构建产物（`entry/build/`、`*.hap`）不入库。
+> 注：HarmonyOS 平台层整体位于本目录，与 `crates/`（Rust 核心）、`Windows/`、`Companion/` 等并列，
+> 同属 Meowpuut 主仓库；构建产物（`entry/build/`、`*.hap`）不入库。Android 客户端已移往独立的私人仓库，
+> 本文中日式对照提到的 `Android/…` 路径指搬迁前的历史位置。
 
 ## 词库读取
 
