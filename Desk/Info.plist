@@ -14,6 +14,8 @@
 	<string>app.meowpuut.desk</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Krystal. Code: MIT License. Cat artwork, names and logo: all rights reserved.</string>
 	<key>CFBundleName</key>
 	<string>Meowpuut Desk</string>
 	<key>CFBundlePackageType</key>

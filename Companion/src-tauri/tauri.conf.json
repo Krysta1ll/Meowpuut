@@ -33,6 +33,7 @@
     "active": true,
     "targets": ["app", "dmg", "nsis"],
     "category": "Utility",
+    "copyright": "© 2026 Krystal. Code: MIT License. Cat artwork, names and logo: all rights reserved.",
     "shortDescription": "喵撲的陪伴 App",
     "longDescription": "喵撲 Meowpuut 的陪伴 App：你手下那把鍵盤、行旅、鍵盤衣櫥、爪印本與鍵盤設定。打開才存在，關窗就結束。",
     "icon": [

@@ -22,7 +22,7 @@ BEGIN
             VALUE "FileDescription", "Meowpuut desk pets"
             VALUE "FileVersion", MEOWPUUT_VERSION
             VALUE "InternalName", "MeowpuutDesk"
-            VALUE "LegalCopyright", "Code: MIT License. Cat artwork: all rights reserved."
+            VALUE "LegalCopyright", "© 2026 Krystal. Code: MIT License. Cat artwork, names and logo: all rights reserved."
             VALUE "OriginalFilename", "MeowpuutDesk.exe"
             VALUE "ProductName", "Meowpuut"
             VALUE "ProductVersion", MEOWPUUT_VERSION
