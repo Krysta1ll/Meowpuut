@@ -164,6 +164,7 @@ bash scripts/package-macos.sh
 
 - 程式碼和資料：[MIT](LICENSE)。
 - 米米莫和莫莫的圖、App 圖示、標誌和節日的圖：保留所有權利。可以從這個倉庫建置喵撲自己用；其他用途要先取得同意，見 [ASSETS-LICENSE.md](ASSETS-LICENSE.md)。
+- 「喵撲」「Meowpuut」「米米莫」「莫莫」這些名稱和標誌不在 MIT 授權內：發布修改版請換名稱和圖示，見 [TRADEMARKS.md](TRADEMARKS.md)。
 - 詞庫用到的公開詞表和句子，都是只要註明出處的授權（MIT、BSD、Apache-2.0、Unicode、CC0、CC BY），來源和聲明見 [THIRD_PARTY.md](THIRD_PARTY.md)。GPL 和 CC BY-SA 的資料不收。
 
 ## 回報問題
