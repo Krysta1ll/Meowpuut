@@ -19,7 +19,7 @@
 
 候選列是一條玻璃。黑色的米米莫和奶油色的莫莫把前爪搭在上面。
 
-主要做的是 iPhone 和 iPad 的鍵盤，Mac、Android、Windows 也有。各平台的版本和安裝方式見下方。
+主要做的是 iPhone 和 iPad 的鍵盤，Mac、Android、Windows 也有。HarmonyOS 的行動版在開發中，原始碼在 [`harmony/`](harmony/)。各平台的版本和安裝方式見下方。
 
 ![iPhone 上的喵撲鍵盤。左邊是淺色、玫瑰奶茶、膠囊玻璃，打 sushi，帶貓爪的寿司在第四格；右邊是深色、海鹽藍、波浪玻璃，打 kaixin，開心後面是 😊，再來是顏文字](assets/screenshots/ios-keyboard.png)
 
@@ -156,6 +156,7 @@ bash scripts/package-macos.sh
 - iPhone、iPad：由獨立的私人客戶端倉庫維護。
 - Android：由獨立的私人客戶端倉庫維護（公開 APK 下載於[Releases](https://github.com/Krysta1ll/Meowpuut/releases)）。
 - Windows：見 [Windows/README.md](Windows/README.md)。
+- HarmonyOS：見 [harmony/README.md](harmony/README.md)。需要 DevEco Studio 與 HarmonyOS SDK，用 `hvigorw assembleHap` 建置；產出的 HAP 不進倉庫，走 Releases 發布。
 
 選字和詞庫怎麼做的，見[引擎與詞庫](docs/ENGINE.md)。[Meowpuut-Core](https://github.com/Krysta1ll/Meowpuut-Core) 收錄 Rust 核心、詞庫和測試。[倉庫分工](docs/REPOSITORIES.md)
 
