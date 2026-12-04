@@ -2,7 +2,7 @@
 
 喵撲的程式碼和資料用 MIT 授權（見 [LICENSE](LICENSE)）。下面列出的圖像不在 MIT 授權範圍內。
 
-這些圖像是米米莫和莫莫的角色造型、喵撲的 App 圖示和標誌、節日服裝和裝飾，以及畫面裡有這些角色的截圖。
+這些圖像是米米莫和莫莫的角色造型（含像素版）、喵撲的 App 圖示和標誌、節日服裝和裝飾、成就徽章，以及喵撲各個 App 的截圖。
 
 © 2026 Krystal，保留所有權利。
 
@@ -22,6 +22,9 @@
 - `iOS/Keyboard/Cats.xcassets/`、`iOS/MobileSkinArt.xcassets/`、`iOS/Festivals.xcassets/`
 - `Android/app/src/main/res/drawable-nodpi/` 裡的 `cat_*`、`centenary_*`、`ic_launcher_*`，以及 `Android/app/src/main/assets/festivals/` 裡的圖片
 - `Windows/UI/Assets/` 裡的圖片（含 `festivals/`）
+- `Companion/src/art/`、`Companion/src/assets/achievements/`、`Companion/src-tauri/icons/`、`Companion/shots/`
+- `Desk/shots/`
+- `docs/images/`
 - 建置時從上面這些檔案產生的圖片（各平台的 App 圖示、安裝程式裡的標誌等）
 
 節日清單裡的日期、名稱和程式讀取用的設定檔（例如 `festivals.json`）不算圖像，照 MIT。
@@ -30,7 +33,7 @@
 
 The source code and data of Meowpuut are under the MIT License (see [LICENSE](LICENSE)). The artwork listed above is not.
 
-It is the character art of Mimimo (米米莫) and Momo (莫莫), Meowpuut's app icon and logo mark, the festival outfits and ornaments, and screenshots that show these characters.
+It is the character art of Mimimo (米米莫) and Momo (莫莫), pixel versions included, Meowpuut's app icon and logo mark, the festival outfits and ornaments, the achievement badges, and screenshots of Meowpuut's apps.
 
 © 2026 Krystal. All rights reserved.
 
