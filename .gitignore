@@ -15,3 +15,21 @@ __pycache__/
 # Life photos of the cats are personal: they stay on the build machine, not in the repository.
 iOS/Photos/
 .claude/
+
+# HarmonyOS build output and packaged installers.
+# HAPs are release artifacts (tens of MB each), never repository content:
+# ship them through GitHub Releases, rebuild with harmony/README.md.
+harmony/**/build/
+harmony/.hvigor/
+harmony/.cxx/
+harmony/oh_modules/
+harmony/entry/oh_modules/
+*.hap
+
+# Local build tooling and scratch directories.
+Meowpuut-Core/
+.rust/
+.agent-teams/
+.tools/
+.tmp/
+sigcheck2/
