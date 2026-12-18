@@ -163,6 +163,9 @@ final class NativeBackend: InputBackend {
     private let session: OpaquePointer
     private let mode: InputMode
     private var punctuation = ""
+    private var simplified = Preferences.shared.simplified
+    /// What the session's learned words were taught from: choice memory's revision, whether it is on, the script.
+    private var learnedFrom: (revision: UInt64, enabled: Bool, simplified: Bool)?
 
     /// 中日混打, fixed when the session is made: with it off no Japanese word is registered with the core.
     let mixJapanese: Bool
@@ -176,9 +179,24 @@ final class NativeBackend: InputBackend {
         if mixJapanese, mode == .pinyin || mode == .nineKey, let japanese = JapaneseLexicon.shared {
             _ = mpn_session_add_japanese_mixed(handle, japanese)
         }
+        syncLearnedWords()
     }
 
     deinit { mpn_session_destroy(session) }
+
+    /// Teaches the session the words the person settled on (曉雯 for xiaowen), so they lead inside longer
+    /// inputs too. Relearned only when choice memory, its switch or the script changed, not on every key.
+    private func syncLearnedWords() {
+        guard mode == .pinyin || mode == .zhuyin else { return }
+        let now = (revision: ChoiceMemory.shared.revision, enabled: Preferences.shared.rememberChoices, simplified: simplified)
+        if let learnedFrom, learnedFrom == now { return }
+        learnedFrom = now
+        mpn_clear_learned_words(session)
+        let scheme = (mode == .pinyin ? "py:" : "") + (simplified ? "s:" : "t:")
+        for word in ChoiceMemory.shared.learnedWords(scheme: scheme) {
+            _ = mpn_learn_word(session, word.reading, word.text, UInt32(word.uses))
+        }
+    }
     func snapshot() -> Snapshot {
         let page = mpn_page(session)
         let size = 7
@@ -232,7 +250,10 @@ final class NativeBackend: InputBackend {
         guard index >= 0 else { return 0 }
         return mpn_candidate_consumed(session, index)
     }
-    func setSimplified(_ simplified: Bool) { mpn_set_simplified(session, simplified ? 1 : 0) }
+    func setSimplified(_ simplified: Bool) {
+        self.simplified = simplified
+        mpn_set_simplified(session, simplified ? 1 : 0)
+    }
     var segmentContext: String { String(cString: mpn_segment_context(session)) }
     var currentInput: String { String(cString: mpn_input(session)) }
     var inputText: String? { String(cString: mpn_input_text(session)) }
@@ -251,6 +272,7 @@ final class NativeBackend: InputBackend {
         return result.isEmpty || consumed == 0 ? nil : (result, consumed)
     }
     func key(_ key: Int32, modifiers: Int32) -> Bool {
+        syncLearnedWords()
         if mode == .pinyin, key == 44 || key == 46 || key == 59 {
             mpn_commit(session)
             punctuation = key == 44 ? "，" : key == 46 ? "。" : "；"

@@ -157,9 +157,26 @@ final class ChoiceMemory: ObservableObject {
         let contextual = context.flatMap { records["ctx|" + $0 + "|" + reading]?.first(where: { $0.text == text })?.uses } ?? 0
         return min(12, uses) * 700 + (contextual >= 2 ? min(4, contextual) * 1200 : 0)
     }
+    /// Chosen at least twice, Han only, at most 8 characters.
+    private static func isPersonalWord(_ choice: RememberedChoice) -> Bool {
+        choice.uses >= 2 && choice.text.count <= 8 && choice.text.unicodeScalars.allSatisfy { (0x3400...0x9fff).contains($0.value) }
+    }
     func personalCandidates(for reading: String) -> [String] {
         guard Preferences.shared.rememberChoices else { return [] }
-        return (records[reading] ?? []).filter { $0.uses >= 2 && $0.text.count <= 8 && $0.text.unicodeScalars.allSatisfy { (0x3400...0x9fff).contains($0.value) } }.sorted(by: Self.rank).map(\.text)
+        return (records[reading] ?? []).filter(Self.isPersonalWord).sorted(by: Self.rank).map(\.text)
+    }
+    /// Personal words of two or more characters remembered under `scheme` (py:t:, s:), with the
+    /// reading after the scheme: the keys a session takes, for mpn_learn_word.
+    func learnedWords(scheme: String) -> [(reading: String, text: String, uses: Int)] {
+        guard Preferences.shared.rememberChoices else { return [] }
+        var result: [(reading: String, text: String, uses: Int)] = []
+        for (key, choices) in records where key.hasPrefix(scheme) {
+            let reading = String(key.dropFirst(scheme.count))
+            for choice in choices where choice.text.count >= 2 && Self.isPersonalWord(choice) {
+                result.append((reading, choice.text, choice.uses))
+            }
+        }
+        return result
     }
     func contextualPredictions(after context: String, limit: Int = 4) -> [String] {
         guard Preferences.shared.rememberChoices, !context.isEmpty, limit > 0 else { return [] }

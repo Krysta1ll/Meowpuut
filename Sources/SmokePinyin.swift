@@ -213,6 +213,24 @@ func runSmokePinyinAndMemory(_ h: inout SmokeHarness) {
     h.expect(.zhuyin, "u. cj84", "優化")
     engine.clear(); engine.selectMode(.pinyin)
     Preferences.shared.rememberChoices = true
+    // A word settled for its own reading leads inside a longer input too, until learning is off or the record goes.
+    for (mode, key, sentence) in [(InputMode.pinyin, "py:t:xiaowen", "wogenxiaowenshuole"), (.zhuyin, "t:vul3jp6", "ji3epvul3jp6gjixk7")] {
+        engine.clear(); engine.selectMode(mode)
+        ChoiceMemory.shared.forget(key)
+        engine.clear(); h.type(sentence)
+        let plain = engine.snapshot.candidates.first
+        for _ in 0..<2 { ChoiceMemory.shared.remember([(key, "曉雯")]) }
+        engine.clear(); h.type(sentence)
+        h.check(engine.snapshot.candidates.first == "我跟曉雯說了", "選過兩次的曉雯在長句中也排第一 \(sentence) \(plain ?? "")")
+        Preferences.shared.rememberChoices = false
+        engine.clear(); h.type(sentence)
+        h.check(engine.snapshot.candidates.first == plain, "停用記憶後長句不再用曉雯 \(sentence)")
+        Preferences.shared.rememberChoices = true
+        ChoiceMemory.shared.forget(key)
+        engine.clear(); h.type(sentence)
+        h.check(engine.snapshot.candidates.first == plain, "刪除記錄後長句不再用曉雯 \(sentence)")
+    }
+    engine.clear(); engine.selectMode(.pinyin)
     ChoiceMemory.shared.forget("py:t:bang")
     engine.clear(); h.type("bang")
     let usualBang = engine.snapshot.candidates.first
