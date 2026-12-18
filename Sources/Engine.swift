@@ -99,11 +99,6 @@ final class Preferences: ObservableObject {
     /// The candidate window's skin (docs/SETTINGS.md `candidateSkin`): the glass, or 字景. The companion app writes it
     /// when the worn skin changes in the closet; the input method only reads it (nothing here writes the key).
     @Published var candidateSkin: CandidateSkin = .glass
-    /// Opt-in on-demand local OpenAI-compatible AI rewriter (off by default; never runs on keystrokes).
-    @Published var localAIEnabled: Bool = false { didSet { save(localAIEnabled, "localAIEnabled") } }
-    @Published var localAIBaseURL: String = "" { didSet { save(localAIBaseURL, "localAIBaseURL") } }
-    @Published var localAIModel: String = "" { didSet { save(localAIModel, "localAIModel") } }
-    @Published var localAIAPIKey: String = "" { didSet { save(localAIAPIKey, "localAIAPIKey") } }
     #endif
     @Published var glassStrength: GlassStrength = .balanced { didSet { save(glassStrength.rawValue, "glassStrength") } }
     @Published var candidatePalette: CandidatePalette = .rose { didSet { save(candidatePalette.rawValue, "candidatePalette") } }
@@ -197,10 +192,6 @@ final class Preferences: ObservableObject {
         candidateTextSize = defaults.string(forKey: "candidateTextSize").flatMap(CandidateTextSize.init(rawValue:)) ?? .standard
         candidateWindowSize = defaults.string(forKey: "candidateWindowSize").flatMap(CandidateWindowSize.init(rawValue:)) ?? .standard
         candidateSkin = CandidateSkin.stored(defaults.string(forKey: "candidateSkin"))
-        localAIEnabled = defaults.bool(forKey: "localAIEnabled")
-        localAIBaseURL = defaults.string(forKey: "localAIBaseURL") ?? ""
-        localAIModel = defaults.string(forKey: "localAIModel") ?? ""
-        localAIAPIKey = defaults.string(forKey: "localAIAPIKey") ?? ""
         #endif
         glassStrength = GlassStrength(rawValue: defaults.string(forKey: "glassStrength") ?? "") ?? .balanced
         candidatePalette = CandidatePalette(rawValue: defaults.string(forKey: "candidatePalette") ?? "") ?? .rose
