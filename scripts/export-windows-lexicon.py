@@ -7,8 +7,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNTIME_TABLES = ('mimo_base.bin', 'mimo_pairs.bin', 'mimo_trigrams.bin', 'mimo_nlm.bin', 'mimo_assoc.bin', 'native-japanese.tsv')
-DEVELOPMENT_TABLES = ('native-pinyin.tsv', 'native-zhuyin.tsv')
+RUNTIME_TABLES = ('mimo_base.bin', 'native-japanese.tsv')
+DEVELOPMENT_TABLES = ()
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('resources', type=Path, help='directory of freshly generated native tables')

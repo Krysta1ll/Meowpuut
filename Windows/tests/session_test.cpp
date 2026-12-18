@@ -143,20 +143,14 @@ static void verifySharedBase(const std::filesystem::path &base, const std::files
     const auto release = [](void *context) { delete static_cast<std::string *>(context); };
     MPNLexicon *raw = mpn_lexicon_create_from_base_in_place(bytes->data(), bytes->size(), 1, release, bytes);
     require(raw != nullptr, "mimo_base.bin loads in place");
-    const auto pairsPath = base.parent_path() / "mimo_pairs.bin";
-    const bool pairs = std::filesystem::exists(pairsPath);
-    if (pairs) {
-        auto *table = read(pairsPath);
-        require(mpn_lexicon_attach_pairs(raw, table->data(), table->size(), release, table) == 1, "mimo_pairs.bin attaches");
-    }
     const meowpuut::SharedLexicon lexicon(raw, mpn_lexicon_destroy);
-    if (pairs) {
-        // A complete syllable gives its word first, not an abbreviation (ma: 嗎, not 默哀).
+    {
+        // Unified MeowNano-Universal ranks complete syllables and Jianpin without legacy pair tables.
         meowpuut::Session ranked(lexicon, true);
         for (const auto &[keys, word] : {std::pair{"ma", u8"嗎"}, {"de", u8"的"}, {"wo", u8"我"}, {"nh", u8"你好"}}) {
             ranked.clear();
             type(ranked, keys);
-            require(indexOf(ranked.takeSnapshot(), word) == 0, "word-pair ranking: first candidate");
+            require(indexOf(ranked.takeSnapshot(), word) == 0, "unified ranking: first candidate");
         }
     }
     meowpuut::Session first(lexicon, true), second(lexicon, true);

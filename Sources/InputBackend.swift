@@ -113,55 +113,11 @@ final class NativeBackend: InputBackend {
             mpn_lexicon_create(cstr, byteCount)
         }
     }
-    /// Attaches the bundled word-pair table, read in place like the bundled
-    /// lexicon and unmapped by the release callback. The engine refuses a
-    /// table made for another lexicon; that lexicon then ranks without pairs.
-    private static func withPairs(_ lexicon: OpaquePointer) -> OpaquePointer {
-        if let url = Bundle.main.url(forResource: "mimo_pairs", withExtension: "bin"),
-           let file = MappedFile(url: url) {
-            _ = mpn_lexicon_attach_pairs(
-                lexicon, file.base.assumingMemoryBound(to: CChar.self), file.size,
-                { context in
-                    guard let context else { return }
-                    Unmanaged<MappedFile>.fromOpaque(context).release()
-                }, Unmanaged.passRetained(file).toOpaque())
-        }
-        return lexicon
-    }
-    /// Attaches the bundled Stage-2 context reranker table (`mimo_trigrams.bin`),
-    /// read in place and unmapped by the release callback.
-    private static func withTrigrams(_ lexicon: OpaquePointer) -> OpaquePointer {
-        if let url = Bundle.main.url(forResource: "mimo_trigrams", withExtension: "bin"),
-           let file = MappedFile(url: url) {
-            _ = mpn_lexicon_attach_trigrams(
-                lexicon, file.base.assumingMemoryBound(to: CChar.self), file.size,
-                { context in
-                    guard let context else { return }
-                    Unmanaged<MappedFile>.fromOpaque(context).release()
-                }, Unmanaged.passRetained(file).toOpaque())
-        }
-        return lexicon
-    }
-    /// Attaches the bundled Stage-2B INT8 neural reranker (`mimo_nlm.bin`),
-    /// read in place and unmapped by the release callback.
-    private static func withNlm(_ lexicon: OpaquePointer) -> OpaquePointer {
-        if let url = Bundle.main.url(forResource: "mimo_nlm", withExtension: "bin"),
-           let file = MappedFile(url: url) {
-            _ = mpn_lexicon_attach_nlm(
-                lexicon, file.base.assumingMemoryBound(to: CChar.self), file.size,
-                { context in
-                    guard let context else { return }
-                    Unmanaged<MappedFile>.fromOpaque(context).release()
-                }, Unmanaged.passRetained(file).toOpaque())
-        }
-        return lexicon
-    }
-    /// Attaches the bundled script-aware cross-word association table (`mimo_assoc.bin`),
-    /// read in place and unmapped by the release callback.
-    private static func withAssoc(_ lexicon: OpaquePointer) -> OpaquePointer {
-        if let url = Bundle.main.url(forResource: "mimo_assoc", withExtension: "bin"),
-           let file = MappedFile(url: url) {
-            _ = mpn_lexicon_attach_assoc(
+    /// Attaches an optional hot-update delta overlay (`meownano_hot_delta.bin`, `MEOWDLTA-V1`).
+    private static func withHotDelta(_ lexicon: OpaquePointer) -> OpaquePointer {
+        let deltaURL = Preferences.directory.appendingPathComponent("meownano_hot_delta.bin")
+        if let file = MappedFile(url: deltaURL) {
+            _ = mpn_lexicon_attach_hot_delta(
                 lexicon, file.base.assumingMemoryBound(to: CChar.self), file.size,
                 { context in
                     guard let context else { return }
@@ -178,10 +134,10 @@ final class NativeBackend: InputBackend {
         defer { lock.unlock() }
         let lexicon: OpaquePointer?
         if mode == .pinyin || mode == .nineKey {
-            if pinyinLexicon == nil { pinyinLexicon = load("native-pinyin", pinyin: true).map(withPairs).map(withTrigrams).map(withNlm).map(withAssoc) }
+            if pinyinLexicon == nil { pinyinLexicon = load("native-pinyin", pinyin: true).map(withHotDelta) }
             lexicon = pinyinLexicon
         } else {
-            if zhuyinLexicon == nil { zhuyinLexicon = load("native-zhuyin", pinyin: false).map(withPairs).map(withTrigrams).map(withNlm).map(withAssoc) }
+            if zhuyinLexicon == nil { zhuyinLexicon = load("native-zhuyin", pinyin: false).map(withHotDelta) }
             lexicon = zhuyinLexicon
         }
         return lexicon.flatMap { mode == .nineKey ? mpn_nine_key_session_create($0) : mpn_session_create($0) }
@@ -314,6 +270,20 @@ final class NativeBackend: InputBackend {
             let text = String(cString: mpn_prediction(session, index))
             return text.isEmpty ? nil : text
         }
+    }
+    func exactDictionary(input: String, simplified: Bool, limit: Int = 256) -> [String: Int] {
+        guard !input.isEmpty, limit > 0 else { return [:] }
+        let count = input.withCString { mpn_lookup_exact(session, $0, simplified ? 1 : 0, limit) }
+        guard count > 0 else { return [:] }
+        var result: [String: Int] = Dictionary(minimumCapacity: count)
+        for index in 0..<count {
+            let text = String(cString: mpn_exact_text(session, index))
+            if !text.isEmpty {
+                let weight = Int(mpn_exact_weight(session, index))
+                result[text] = max(result[text] ?? 0, weight)
+            }
+        }
+        return result
     }
 }
 
