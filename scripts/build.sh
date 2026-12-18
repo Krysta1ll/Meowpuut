@@ -29,7 +29,7 @@ mkdir -p .build "$APP/Contents/MacOS" "$APP/Contents/Resources/Modules"
 if [ -z "${MEOWPUUT_LEXICON_DIR:-}" ]; then
   bash Engine/scripts/build-lexicon.sh "$LEXICON"
 fi
-for file in mimo_base.bin mimo_jp.bin associations.json language-evidence.sqlite; do
+for file in mimo_base.bin mimo_jp.bin associations.json; do
   cp "$LEXICON/$file" "$APP/Contents/Resources/"
 done
 # The list of words the keyboard never offers by itself (Sources/NeverVolunteer.swift), as hashes: the lexicon
@@ -76,13 +76,14 @@ for T in $TARGETS; do
   # -O: the 字景 window sets its words and draws its layers on every key (Sources/GlyphStrip.swift); unoptimised Swift is
   # an order of magnitude slower there.
   swiftc $SWIFT_OPT -j "$JOBS" $SOURCES Sources/Smoke.swift Sources/SmokePinyin.swift Sources/SmokeMixed.swift Sources/SmokeLayout.swift Sources/SmokeLedger.swift Sources/SmokeSettings.swift Sources/SmokeGlyph.swift Tests/CandidateLayoutTests.swift Sources/main.swift .build/rust/macosx/libmeowpuut_ffi.a \
-    -target "$T" -import-objc-header Sources/Bridge.h -lsqlite3 \
+    -target "$T" -import-objc-header Sources/Bridge.h -lsqlite3 -Xlinker -dead_strip \
     -D MEOWPUUT_GLYPH -Xcc -DMEOWPUUT_GLYPH \
     -framework AppKit -framework SwiftUI -framework InputMethodKit -framework CoreText \
     -o "$slice"
   SLICES+=("$slice")
 done
 lipo -create "${SLICES[@]}" -output "$APP/Contents/MacOS/Meowpuut"
+strip -x "$APP/Contents/MacOS/Meowpuut"
 # Ad-hoc signature for local use. scripts/notarize-macos.sh re-signs with Developer ID and the hardened runtime.
 codesign --force --sign - "$APP"
 echo "已構建：$APP"
