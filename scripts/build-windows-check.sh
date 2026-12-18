@@ -116,13 +116,13 @@ EOF
 
 echo "== session test"
 LEX="${MEOWPUUT_LEXICON_DIR:-Engine/.build/lexicon}"
-if [ -f "$LEX/native-pinyin.tsv" ] && [ -f "$LEX/native-zhuyin.tsv" ] && [ -f "$LEX/native-japanese.tsv" ]; then
+if [ -f "$LEX/check-sources/native-pinyin.tsv" ] && [ -f "$LEX/check-sources/native-zhuyin.tsv" ] && [ -f "$LEX/native-japanese.tsv" ]; then
   cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --quiet --release -p meowpuut-ffi --features glyph --crate-type staticlib
   "$CXX" -std=c++17 -O2 Windows/Session.cpp Windows/Keyboard.cpp Windows/tests/session_test.cpp \
     target/release/libmeowpuut_ffi.a -o "$OUT/session_test"
   BASE=()
   if [ -f "$LEX/mimo_base.bin" ]; then BASE=("$LEX/mimo_base.bin"); fi
-  "$OUT/session_test" "$LEX/native-pinyin.tsv" "$LEX/native-zhuyin.tsv" "$LEX/native-japanese.tsv" ${BASE[@]+"${BASE[@]}"}
+  "$OUT/session_test" "$LEX/check-sources/native-pinyin.tsv" "$LEX/check-sources/native-zhuyin.tsv" "$LEX/native-japanese.tsv" ${BASE[@]+"${BASE[@]}"}
   echo "session_test passed"
 else
   echo "skipped: no lexicon in $LEX (set MEOWPUUT_LEXICON_DIR)"

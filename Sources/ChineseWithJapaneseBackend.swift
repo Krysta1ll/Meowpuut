@@ -359,7 +359,12 @@ final class ChineseWithJapaneseBackend: InputBackend {
         let knownChinese = dictionary
         exactChinese = Set(dictionary.keys)
         let nativeTexts = Set(chinese.map(\.text))
-        let additions = dictionary.keys.filter { !nativeTexts.contains($0) }.sorted { dictionary[$0] == dictionary[$1] ? $0 < $1 : dictionary[$0, default: 0] > dictionary[$1, default: 0] }
+        let ranked = dictionary.keys.filter { !nativeTexts.contains($0) }.sorted { dictionary[$0] == dictionary[$1] ? $0 < $1 : dictionary[$0, default: 0] > dictionary[$1, default: 0] }
+        // The engine's exact lookup gives a single character only from its syllable table, which is ordered
+        // by use, and the native list already shows the head of that table. A single character it adds is
+        // from the tail, so it follows the native list instead of taking a place near the front (矢 嗜 for shi).
+        let additions = ranked.filter { $0.count != 1 }
+        let tailCharacters = ranked.filter { $0.count == 1 }
         if pinyinFirst {
             chinese = chinese.filter { knownChinese[$0.text] != nil } + chinese.filter { knownChinese[$0.text] == nil }
         }
@@ -442,6 +447,7 @@ final class ChineseWithJapaneseBackend: InputBackend {
         for item in chinese.dropFirst(2).prefix(1) { append(item.text, source: chineseSource, index: item.index) }
         if !supplementFirst { for text in additions.prefix(7) { append(text, source: -3, index: 0) } }
         for item in chinese.dropFirst(3) { append(item.text, source: chineseSource, index: item.index) }
+        for text in tailCharacters { append(text, source: -3, index: 0) }
         if japaneseReading {
             for item in sidePool.dropFirst() where !lateJapanese.contains(item.text) && !droppedJapanese.contains(item.text) {
                 append(item.text, source: 1, index: item.index)
