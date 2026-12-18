@@ -329,14 +329,8 @@ SharedLexicon sharedLexicon(bool pinyin) {
     // The engine calls unmap once it is done with the bytes, or right away on failure.
     MPNLexicon *raw = mpn_lexicon_create_from_base_in_place(base->bytes, base->size, pinyin ? 1 : 0, unmap, base);
     if (!raw) return {};
-    if (Mapping *pairs = mapFile(dir / L"mimo_pairs.bin"))
-        mpn_lexicon_attach_pairs(raw, pairs->bytes, pairs->size, unmap, pairs);
-    if (Mapping *trigrams = mapFile(dir / L"mimo_trigrams.bin"))
-        mpn_lexicon_attach_trigrams(raw, trigrams->bytes, trigrams->size, unmap, trigrams);
-    if (Mapping *nlm = mapFile(dir / L"mimo_nlm.bin"))
-        mpn_lexicon_attach_nlm(raw, nlm->bytes, nlm->size, unmap, nlm);
-    if (Mapping *assoc = mapFile(dir / L"mimo_assoc.bin"))
-        mpn_lexicon_attach_assoc(raw, assoc->bytes, assoc->size, unmap, assoc);
+    if (Mapping *delta = mapFile(dir / L"meownano_hot_delta.bin"))
+        mpn_lexicon_attach_hot_delta(raw, delta->bytes, delta->size, unmap, delta);
     SharedLexicon lexicon(raw, mpn_lexicon_destroy);
     g_lexicons[pinyin] = lexicon;
     g_lexiconFailed[pinyin] = false;

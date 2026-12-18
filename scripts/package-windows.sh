@@ -64,7 +64,7 @@ for ARCH in x64 arm64; do
   cp "$OUT/build/desk-${ARCH}/MeowpuutDesk.exe" "$STAGE/${ARCH}/"
   cp -R Windows/UI/Assets "$STAGE/Assets"
   cp "$OUT/build/desk-${ARCH}/Assets/"*.png "$STAGE/Assets/"
-  for table in mimo_base.bin mimo_pairs.bin mimo_trigrams.bin mimo_assoc.bin native-japanese.tsv; do cp "$OUT/export/$table" "$STAGE/lexicon/"; done
+  for table in mimo_base.bin native-japanese.tsv; do cp "$OUT/export/$table" "$STAGE/lexicon/"; done
   cp -R "$OUT/export/Licenses" "$STAGE/Licenses"
   # The 字景 candidate window's pixel fonts (Assets\fonts\pixel_a.ttf, pixel_b.otf, loaded privately by the DLL, never
   # installed): SIL OFL 1.1, whose text and notices ship with them (THIRD_PARTY.md §10).

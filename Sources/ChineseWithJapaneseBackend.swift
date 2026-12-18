@@ -345,7 +345,14 @@ final class ChineseWithJapaneseBackend: InputBackend {
             choices.append(Choice(text: text, source: source, index: index, metadata: metadata))
         }
         var chinese = pools[primary]
-        var dictionary = unmatchedPinyin ? [:] : WordEvidence.shared.dictionary(input: raw, mode: mode, simplified: simplified)
+        var dictionary: [String: Int]
+        if unmatchedPinyin {
+            dictionary = [:]
+        } else if let native = engines[primary] as? NativeBackend {
+            dictionary = native.exactDictionary(input: raw, simplified: simplified)
+        } else {
+            dictionary = WordEvidence.shared.dictionary(input: raw, mode: mode, simplified: simplified)
+        }
         if !pinyinFirst {
             dictionary.merge(Self.zhuyinAbbreviations(raw, simplified: simplified)) { exact, _ in exact }
         }
