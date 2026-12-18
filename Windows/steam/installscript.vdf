@@ -21,7 +21,7 @@
 {
 	"Run Process"
 	{
-		"InstalledBuild_26A003"
+		"InstalledBuild_26A004"
 		{
 			"HasRunKey"		"HKEY_LOCAL_MACHINE\\SOFTWARE\\Meowpuut\\SteamInstall"
 			"Process 1"		"%WinDir%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
