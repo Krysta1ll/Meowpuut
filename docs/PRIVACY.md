@@ -45,7 +45,7 @@ iOS 與 Android 的喵撲宿主 App，以及 macOS 與 Windows 的陪伴 App「�
 
 ## 聯絡
 
-有問題請到 <https://github.com/Krysta1ll/Meowpuut/issues> 留言。
+有問題請到 <https://meowpuut.com/#/feedback>（或 <https://github.com/Krysta1ll/Meowpuut/issues>）留言；官方網站為 <https://meowpuut.com/#/meowpuut>，官網隱私說明見 <https://meowpuut.com/privacy>。
 
 ---
 
@@ -83,4 +83,4 @@ Meowpuut (喵撲) is a keyboard. This policy covers Meowpuut on iOS, iPadOS, mac
 
 **Changes.** This page and its date will be updated.
 
-**Contact.** <https://github.com/Krysta1ll/Meowpuut/issues>
+**Contact.** <https://meowpuut.com/#/feedback> (or <https://github.com/Krysta1ll/Meowpuut/issues>). Official page: <https://meowpuut.com/#/meowpuut> · Website Privacy: <https://meowpuut.com/privacy>.

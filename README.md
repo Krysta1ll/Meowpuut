@@ -5,10 +5,11 @@
 <h1 align="center">喵撲 Meowpuut</h1>
 <p align="center">注音和拼音輸入法。打開「中日混打」，中文裡要打日文詞，不用切換。</p>
 <p align="center">
+  <a href="https://meowpuut.com/#/meowpuut">喵撲官網</a> ·
   <a href="#下載">下載</a> ·
   <a href="docs/INSTALL.md">安裝說明</a> ·
   <a href="docs/VERSIONS.md">版本怎麼看</a> ·
-  <a href="https://github.com/Krysta1ll/Meowpuut/issues">回報問題</a>
+  <a href="https://meowpuut.com/#/feedback">回報問題</a>
 </p>
 
 
@@ -22,6 +23,8 @@
 主要做的是 iPhone 和 iPad 的鍵盤，Mac、Android、Windows 也有。HarmonyOS 的行動版在開發中，原始碼在 [`harmony/`](harmony/)。各平台的版本和安裝方式見下方。
 
 ![iPhone 上的喵撲鍵盤。左邊是淺色、玫瑰奶茶、膠囊玻璃，打 sushi，帶貓爪的寿司在第四格；右邊是深色、海鹽藍、波浪玻璃，打 kaixin，開心後面是 😊，再來是顏文字](assets/screenshots/ios-keyboard.png)
+
+<p align="center">官方網站：<a href="https://meowpuut.com/#/meowpuut">meowpuut.com/#/meowpuut</a>（或透過下方平台連結下載）</p>
 
 ## 下載
 
@@ -137,7 +140,7 @@ iPhone 鍵盤的按鍵也是玻璃，跟著配色走。iOS 26 起用系統的液
 - 選詞記憶預設留在這台裝置。Android 可以在設定裡關閉、清除，或匯出和匯入選詞記錄。
 - Mac 和 Windows 的輸入法在本機記打字紀錄：字數、哪幾天、一天裡的哪個時段，不記打了什麼。Mac 在設定的「選詞記憶」頁、Windows 在工作列輸入指示的右鍵選單可以清除。
 
-完整的說明在[隱私政策](docs/PRIVACY.md)。
+完整的說明在 [meowpuut.com/docs/product/privacy/](https://meowpuut.com/docs/product/privacy/)（官網隱私見 [meowpuut.com/privacy](https://meowpuut.com/privacy)）及 [隱私政策](docs/PRIVACY.md)。
 
 ## 從原始碼建置
 
@@ -169,7 +172,7 @@ bash scripts/package-macos.sh
 
 ## 回報問題
 
-到 [Issues](https://github.com/Krysta1ll/Meowpuut/issues/new/choose) 回報。請把平台、喵撲的完整版本、系統版本和操作寫在一起。從哪裡安裝也有幫助，尤其是想比對舊版和新版時。附截圖前先遮掉私人內容。
+到 [官網回報區](https://meowpuut.com/#/feedback) 或 [Issues](https://github.com/Krysta1ll/Meowpuut/issues/new/choose) 回報。請把平台、喵撲的完整版本、系統版本和操作寫在一起。從哪裡安裝也有幫助，尤其是想比對舊版和新版時。附截圖前先遮掉私人內容。
 
 還在改進的地方：長句斷詞、一個簡體字對應幾個繁體字的情況、在不同 App 裡候選列的位置。日文詞表裡不收的詞是程式自動判定的，還沒有給日語母語者看過。
 

@@ -120,6 +120,14 @@ class MeowpuutInputController: IMKInputController {
             changeInputMode(InputMode.allCases[index], client: client)
             return true
         }
+        // Opt-in local AI on-demand rewrite shortcuts (Ctrl+Opt+R polish, E English, F formal).
+        // Only active when explicitly enabled and not mid-composition; runs asynchronously off keystroke path.
+        if Preferences.shared.localAIEnabled, engine.snapshot.input.isEmpty,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.control, .option],
+           let mode: LocalAIRewriter.Mode = ([UInt16(15): .polish, 14: .english, 3: .formal])[event.keyCode] {
+            triggerLocalAIRewrite(mode: mode, client: client)
+            return true
+        }
         if !engine.snapshot.candidates.isEmpty,
            event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.option],
            event.keyCode == 123 || event.keyCode == 124 {
@@ -386,6 +394,42 @@ class MeowpuutInputController: IMKInputController {
     }
     @objc func openSettings() { (NSApp.delegate as? Application)?.showStudio() }
     @objc func toggleScript() { Preferences.shared.simplified.toggle(); engine.modeChanged(); if let client = self.client() { deliver(client) } }
+
+    private func triggerLocalAIRewrite(mode: LocalAIRewriter.Mode, client: IMKTextInput) {
+        let prefs = Preferences.shared
+        guard let config = LocalAIRewriter.Config.resolve(
+            baseURLString: prefs.localAIBaseURL,
+            apiKey: prefs.localAIAPIKey,
+            model: prefs.localAIModel
+        ) else {
+            NSSound.beep()
+            return
+        }
+
+        let sel = client.selectedRange()
+        let selectedText: String? = (sel.location != NSNotFound && sel.length > 0)
+            ? client.attributedSubstring(from: sel)?.string
+            : nil
+        let sourceText = (selectedText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? selectedText!
+            : (NSPasteboard.general.string(forType: .string) ?? "")
+
+        guard !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            NSSound.beep()
+            return
+        }
+        let replacementRange = (selectedText != nil) ? sel : NSRange(location: NSNotFound, length: NSNotFound)
+
+        LocalAIRewriter.shared.rewriteAsync(text: sourceText, mode: mode, config: config) { [weak self] result in
+            guard let self, let active = self.client() else { return }
+            switch result {
+            case .success(let rewritten):
+                active.insertText(rewritten, replacementRange: replacementRange)
+            case .failure:
+                NSSound.beep()
+            }
+        }
+    }
 }
 
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {

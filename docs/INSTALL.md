@@ -1,6 +1,6 @@
 # 安裝喵撲 Meowpuut
 
-iPhone、iPad 的正式版在 [App Store](https://apps.apple.com/app/apple-store/id6832432299?pt=129766469&ct=github&mt=8)。其他平台的正式版與更新說明見 [GitHub Releases](https://github.com/Krysta1ll/Meowpuut/releases)。
+iPhone、iPad 的正式版在 [App Store](https://apps.apple.com/app/apple-store/id6832432299?pt=129766469&ct=github&mt=8)。其他平台的正式版下載與更新說明請優先查看 [喵撲官網下載頁](https://meowpuut.com/#/download)（或 [GitHub Releases](https://github.com/Krysta1ll/Meowpuut/releases)）。
 
 - [iPhone、iPad](#iphoneipad)
 - [Mac](#mac)
