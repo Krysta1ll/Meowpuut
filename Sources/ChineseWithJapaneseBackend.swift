@@ -1,5 +1,4 @@
 import Foundation
-import SQLite3
 
 // Parallel interpretations stay local. A selected partial conversion delegates to
 // its original engine so the unconverted suffix is never silently discarded.
@@ -274,11 +273,40 @@ final class ChineseWithJapaneseBackend: InputBackend {
         }
         return String(scalars)
     }
-    /// Zhuyin typed as initials only (ㄋㄏ for 你好), the way pinyin takes nh.
-    /// Words with one syllable per initial, each starting with it; an eighth of
-    /// the word's weight, as the pinyin abbreviation rows get.
-    private static func zhuyinAbbreviations(_ keys: String, simplified: Bool) -> [String: Int] {
-        WordEvidence.shared.zhuyinAbbreviations(keys, simplified: simplified)
+    /// A Pinyin reading without apostrophes and tones, as reviewed Japanese evidence is keyed.
+    private static func stripPinyinReading(_ input: String, dropZero: Bool = false) -> String {
+        var out = String()
+        out.reserveCapacity(input.utf8.count)
+        for ch in input.lowercased() {
+            if ch == "ü" && dropZero { out.append("v"); continue }
+            if ch == " " || ch == "'" || ch == "\u{2019}" { continue }
+            if ch >= "1" && ch <= "5" { continue }
+            if dropZero && ch == "0" { continue }
+            out.append(ch)
+        }
+        return out
+    }
+    /// nn before a consonant or at the end is a single n.
+    private static func normalizeJaReading(_ reading: String) -> String {
+        let bytes = Array(reading.utf8)
+        guard bytes.count >= 2 else { return reading }
+        var out: [UInt8] = []
+        out.reserveCapacity(bytes.count)
+        var i = 0
+        while i < bytes.count {
+            if bytes[i] == 110, i + 1 < bytes.count, bytes[i + 1] == 110 {
+                let next = i + 2 < bytes.count ? bytes[i + 2] : 0
+                let consonantOrEnd = next == 0 || ((97...122).contains(next) && next != 97 && next != 101 && next != 105 && next != 111 && next != 117 && next != 121)
+                if consonantOrEnd {
+                    out.append(110)
+                    i += 2
+                    continue
+                }
+            }
+            out.append(bytes[i])
+            i += 1
+        }
+        return String(decoding: out, as: UTF8.self)
     }
     private func mixedCandidate(_ input: String) -> String? {
         let reading = input.lowercased()
@@ -345,17 +373,9 @@ final class ChineseWithJapaneseBackend: InputBackend {
             choices.append(Choice(text: text, source: source, index: index, metadata: metadata))
         }
         var chinese = pools[primary]
-        var dictionary: [String: Int]
-        if unmatchedPinyin {
-            dictionary = [:]
-        } else if let native = engines[primary] as? NativeBackend {
-            dictionary = native.exactDictionary(input: raw, simplified: simplified)
-        } else {
-            dictionary = WordEvidence.shared.dictionary(input: raw, mode: mode, simplified: simplified)
-        }
-        if !pinyinFirst {
-            dictionary.merge(Self.zhuyinAbbreviations(raw, simplified: simplified)) { exact, _ in exact }
-        }
+        // init() always puts the NativeBackend first.
+        let dictionary = unmatchedPinyin ? [:]
+            : (engines[primary] as! NativeBackend).exactDictionary(input: raw, simplified: simplified)
         let knownChinese = dictionary
         exactChinese = Set(dictionary.keys)
         let nativeTexts = Set(chinese.map(\.text))
@@ -391,8 +411,8 @@ final class ChineseWithJapaneseBackend: InputBackend {
         let japanese = sidePool.filter { knownJapanese[$0.text] != nil && !lateJapanese.contains($0.text) }
             .sorted { (knownJapanese[$0.text] ?? 0) > (knownJapanese[$1.text] ?? 0) }
         var required: String?
-        // Same evidence as the old SQLite query: a reviewed reading, apostrophes, tones and nn read loosely.
-        let evidence = (pinyinFirst && mixJapanese) ? WordEvidence.normalizeJaReading(WordEvidence.stripPinyinReading(raw, dropZero: true)) : ""
+        // A reviewed reading, with apostrophes, tones and nn read loosely.
+        let evidence = (pinyinFirst && mixJapanese) ? Self.normalizeJaReading(Self.stripPinyinReading(raw, dropZero: true)) : ""
         let literal = unmatchedPinyin || (englishKeys && !hasTones && EnglishEvidence.prefers(raw, context: englishContext,
             chinese: pinyinFirst && !dictionary.isEmpty,
             japanese: pinyinFirst && mixJapanese && JapaneseLexicon.reviewedEvidence.contains(evidence)))

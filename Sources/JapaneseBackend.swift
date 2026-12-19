@@ -124,7 +124,7 @@ enum JapaneseLexicon {
     // Rows for mixed sentences, as the core accepts them (mpn_add_japanese_word).
     static let mixedWords: [(reading: String, text: String, weight: Int)] =
         reviewedRows.filter(\.pool).map { (reading: $0.reading, text: $0.text, weight: $0.weight) }.sorted { $0.reading < $1.reading }
-    // Reviewed readings spelled the way the old SQLite rows were stored (apostrophes removed).
+    // Reviewed readings, spelled without apostrophes.
     static let reviewedEvidence = Set(reviewedRows.map { $0.reading.replacingOccurrences(of: "'", with: "") })
 }
 

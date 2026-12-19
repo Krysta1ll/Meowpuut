@@ -76,7 +76,7 @@ for T in $TARGETS; do
   # -O: the 字景 window sets its words and draws its layers on every key (Sources/GlyphStrip.swift); unoptimised Swift is
   # an order of magnitude slower there.
   swiftc $SWIFT_OPT -j "$JOBS" $SOURCES Sources/Smoke.swift Sources/SmokePinyin.swift Sources/SmokeMixed.swift Sources/SmokeLayout.swift Sources/SmokeLedger.swift Sources/SmokeSettings.swift Sources/SmokeGlyph.swift Tests/CandidateLayoutTests.swift Sources/main.swift .build/rust/macosx/libmeowpuut_ffi.a \
-    -target "$T" -import-objc-header Sources/Bridge.h -lsqlite3 -Xlinker -dead_strip \
+    -target "$T" -import-objc-header Sources/Bridge.h -Xlinker -dead_strip \
     -D MEOWPUUT_GLYPH -Xcc -DMEOWPUUT_GLYPH \
     -framework AppKit -framework SwiftUI -framework InputMethodKit -framework CoreText \
     -o "$slice"
