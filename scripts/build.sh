@@ -4,16 +4,11 @@
 #
 #   bash scripts/build.sh            build
 #   bash scripts/build.sh --test     build, then run every macOS check (the app's --smoke)
-#   bash scripts/build.sh --sources  print the Swift files shared with scripts/preview-glass.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Engine, appearance and candidate window. Sources/InterfaceText.swift is the
 # Traditional/Simplified text helper both Apple clients use.
-SOURCES="Sources/Engine.swift Sources/SettingsStore.swift Sources/FirstRunDefaults.swift Sources/EngineKeyHandler.swift Sources/InputSourceRegistration.swift Sources/InputBackend.swift Sources/ChineseWithJapaneseBackend.swift Sources/JapaneseBackend.swift Sources/ChoiceMemory.swift Sources/PetLedger.swift Sources/DeskPulse.swift Sources/NeverVolunteer.swift Sources/Symbols.swift Sources/Brand.swift Sources/Appearance.swift Sources/CandidatePalette.swift Sources/GlassShapes.swift Sources/CatSprites.swift Sources/CatSpriteData.swift Sources/Festivals.swift Sources/FestivalTrim.swift Sources/InterfaceText.swift Sources/CatFigures.swift Sources/CatGlass.swift Sources/PaperTokens.swift Sources/PaperStudio.swift Sources/Interface.swift Sources/FullScreen.swift Sources/GlyphStrip.swift Sources/CandidateWindow.swift Sources/SystemInput.swift Sources/KeySounds.swift"
-if [ "${1:-}" = "--sources" ]; then
-  echo "$SOURCES"
-  exit 0
-fi
+SOURCES="Sources/Engine.swift Sources/SettingsStore.swift Sources/FirstRunDefaults.swift Sources/EngineKeyHandler.swift Sources/InputSourceRegistration.swift Sources/InputBackend.swift Sources/ChineseWithJapaneseBackend.swift Sources/JapaneseBackend.swift Sources/ChoiceMemory.swift Sources/PetLedger.swift Sources/DeskPulse.swift Sources/NeverVolunteer.swift Sources/Symbols.swift Sources/Brand.swift Sources/Appearance.swift Sources/CandidatePalette.swift Sources/GlassShapes.swift Sources/CatSprites.swift Sources/CatSpriteData.swift Sources/Festivals.swift Sources/FestivalTrim.swift Sources/InterfaceText.swift Sources/CatFigures.swift Sources/CatGlass.swift Sources/PaperTokens.swift Sources/PaperStudio.swift Sources/Interface.swift Sources/FullScreen.swift Sources/CandidateList.swift Sources/CandidateView.swift Sources/CandidateWindow.swift Sources/SystemInput.swift Sources/KeySounds.swift"
 export DEVELOPER_DIR="${MEOWPUUT_XCODE_DIR:-/Applications/Xcode.app/Contents/Developer}"
 APP="$PWD/.build/Meowpuut.app"
 MIN_MACOS="15.0"
@@ -73,9 +68,7 @@ mkdir -p .build/slices
 SLICES=()
 for T in $TARGETS; do
   slice=".build/slices/Meowpuut-${T%%-*}"
-  # -O: the 字景 window sets its words and draws its layers on every key (Sources/GlyphStrip.swift); unoptimised Swift is
-  # an order of magnitude slower there.
-  swiftc $SWIFT_OPT -j "$JOBS" $SOURCES Sources/Smoke.swift Sources/SmokePinyin.swift Sources/SmokeMixed.swift Sources/SmokeLayout.swift Sources/SmokeLedger.swift Sources/SmokeSettings.swift Sources/SmokeGlyph.swift Tests/CandidateLayoutTests.swift Sources/main.swift .build/rust/macosx/libmeowpuut_ffi.a \
+  swiftc $SWIFT_OPT -j "$JOBS" $SOURCES Sources/Smoke.swift Sources/SmokePinyin.swift Sources/SmokeMixed.swift Sources/SmokeLayout.swift Sources/SmokeLedger.swift Sources/SmokeSettings.swift Sources/SmokeCandidates.swift Tests/CandidateLayoutTests.swift Sources/main.swift .build/rust/macosx/libmeowpuut_ffi.a \
     -target "$T" -import-objc-header Sources/Bridge.h -Xlinker -dead_strip \
     -D MEOWPUUT_GLYPH -Xcc -DMEOWPUUT_GLYPH \
     -framework AppKit -framework SwiftUI -framework InputMethodKit -framework CoreText \

@@ -86,12 +86,12 @@ impl TypingSeat {
     }
 }
 
-/// Which candidate window the input method draws: 日常玻璃 (default) or 字景 (wardrobe No.04, `Companion.json` skin "glyph").
+/// Which candidate window the input method draws: 字景 (default, `Companion.json` skin "glyph") or 日常玻璃.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CandidateSkin {
-    #[default]
     Glass,
+    #[default]
     Glyph,
 }
 
@@ -113,16 +113,16 @@ impl CandidateSkin {
         }
     }
 
-    /// The input method reads anything but `glyph` as the glass.
+    /// The input method reads anything but `glass` as 字景.
     fn from_key(key: &str) -> Self {
-        if key == "glyph" {
-            Self::Glyph
-        } else {
+        if key == "glass" {
             Self::Glass
+        } else {
+            Self::Glyph
         }
     }
 
-    /// `CandidateSkin` DWORD: 0 glass, 1 glyph (anything else reads as the glass).
+    /// `CandidateSkin` DWORD: 0 glass, 1 glyph (anything but 0 reads as 字景).
     fn dword(self) -> u32 {
         match self {
             Self::Glass => 0,
@@ -131,10 +131,10 @@ impl CandidateSkin {
     }
 
     fn from_dword(value: u32) -> Self {
-        if value == 1 {
-            Self::Glyph
-        } else {
+        if value == 0 {
             Self::Glass
+        } else {
+            Self::Glyph
         }
     }
 }
@@ -507,7 +507,7 @@ impl<R: Registry> SettingsStore for WindowsSettings<R> {
             simplified: r.get_dword("Simplified")?.map_or(self.simplified_fallback, |v| v != 0),
             mix_japanese: r.get_dword("MixedJapanese")?.is_some_and(|v| v != 0),
             candidate_text_size: r.get_dword("CandidateTextSize")?.map_or(TextSize::Standard, TextSize::from_dword),
-            candidate_skin: r.get_dword("CandidateSkin")?.map_or(CandidateSkin::Glass, CandidateSkin::from_dword),
+            candidate_skin: r.get_dword("CandidateSkin")?.map(CandidateSkin::from_dword).unwrap_or_default(),
             palette: None,
             glass_shape: None,
             desk_pets: r.get_dword("DeskPets")?.is_none_or(|v| v != 0),
@@ -933,7 +933,7 @@ mod tests {
         }
         let tmp = tempfile::tempdir().unwrap();
         for store in stores(tmp.path()) {
-            assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glass, "{:?}: the glass is the default", store.platform());
+            assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glyph, "{:?}: 字景 is the default", store.platform());
             // Wearing 字景 writes once; the same skin again writes nothing.
             assert!(sync_candidate_skin(store.as_ref(), "glyph").unwrap());
             assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glyph);
@@ -957,19 +957,19 @@ mod tests {
         let root: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(root["settings"]["candidateSkin"], "glyph");
         assert_eq!((root["settings"]["inputMode"].as_str(), root["settings"]["keySound"].as_str()), (Some("pinyin"), Some("water")));
-        // A missing or unknown value is the glass.
+        // A missing or unknown value is 字景.
         for odd in [r#"{"schema":1,"settings":{}}"#, r#"{"schema":1,"settings":{"candidateSkin":"pixel"}}"#, r#"{"schema":1,"settings":{"candidateSkin":3}}"#] {
             std::fs::write(&file, odd).unwrap();
-            assert_eq!(mac.read().unwrap().candidate_skin, CandidateSkin::Glass, "{odd}");
+            assert_eq!(mac.read().unwrap().candidate_skin, CandidateSkin::Glyph, "{odd}");
         }
         let win = WindowsSettings::new(MemoryRegistry::default(), false);
         win.write(&Change::CandidateSkin(CandidateSkin::Glyph)).unwrap();
         assert_eq!(win.registry.get_dword("CandidateSkin").unwrap(), Some(1));
         win.write(&Change::CandidateSkin(CandidateSkin::Glass)).unwrap();
         assert_eq!(win.registry.get_dword("CandidateSkin").unwrap(), Some(0));
-        // Anything but 1 reads as the glass, as the text service does.
+        // Anything but 0 reads as 字景, as the text service does.
         win.registry.set_dword("CandidateSkin", 5).unwrap();
-        assert_eq!(win.read().unwrap().candidate_skin, CandidateSkin::Glass);
+        assert_eq!(win.read().unwrap().candidate_skin, CandidateSkin::Glyph);
         let parse: Change = serde_json::from_str(r#"{"key":"candidateSkin","value":"glyph"}"#).unwrap();
         assert_eq!(parse, Change::CandidateSkin(CandidateSkin::Glyph));
     }

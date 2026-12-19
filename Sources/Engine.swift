@@ -66,7 +66,7 @@ typealias SettingsStore = UserDefaults
 
 final class Preferences: ObservableObject {
     static let shared = Preferences()
-    static let testing = CommandLine.arguments.contains("--smoke-languages") || CommandLine.arguments.contains("--smoke") || CommandLine.arguments.contains("--glyph-shots")
+    static let testing = CommandLine.arguments.contains("--smoke-languages") || CommandLine.arguments.contains("--smoke") || CommandLine.arguments.contains("--candidate-shots")
     static let enginePreview = Bundle.main.bundleIdentifier == "app.meowpuut.EnginePreview"
     /// macOS: the settings file (Sources/SettingsStore.swift, docs/SETTINGS.md). iOS keeps its UserDefaults.
     #if os(macOS)
@@ -96,9 +96,18 @@ final class Preferences: ObservableObject {
     @Published var candidateWindowSize: CandidateWindowSize = .standard {
         didSet { save(candidateWindowSize.rawValue, "candidateWindowSize") }
     }
-    /// The candidate window's skin (docs/SETTINGS.md `candidateSkin`): the glass, or 字景. The companion app writes it
+    /// The candidate window's skin (docs/SETTINGS.md `candidateSkin`): 字景, or the glass. The companion app writes it
     /// when the worn skin changes in the closet; the input method only reads it (nothing here writes the key).
-    @Published var candidateSkin: CandidateSkin = .glass
+    @Published var candidateSkin: CandidateSkin = .glyph
+    static let candidateCounts = [5, 7, 9]
+    /// Candidates in the closed row.
+    @Published var candidateCount: Int = 7 { didSet { save(candidateCount, "candidateCount") } }
+    @Published var candidateDirection: CandidateDirection = .row { didSet { save(candidateDirection.rawValue, "candidateDirection") } }
+    @Published var candidateFace: CandidateFace = .clear { didSet { save(candidateFace.rawValue, "candidateFace") } }
+    /// 字景: the small picture at the right end.
+    @Published var candidatePicture: Bool = true { didSet { save(candidatePicture, "candidatePicture") } }
+    /// 中 or 英 at the caret when the way of typing changes.
+    @Published var modeHint: Bool = true { didSet { save(modeHint, "modeHint") } }
     #endif
     @Published var glassStrength: GlassStrength = .balanced { didSet { save(glassStrength.rawValue, "glassStrength") } }
     @Published var candidatePalette: CandidatePalette = .rose { didSet { save(candidatePalette.rawValue, "candidatePalette") } }
@@ -192,6 +201,11 @@ final class Preferences: ObservableObject {
         candidateTextSize = defaults.string(forKey: "candidateTextSize").flatMap(CandidateTextSize.init(rawValue:)) ?? .standard
         candidateWindowSize = defaults.string(forKey: "candidateWindowSize").flatMap(CandidateWindowSize.init(rawValue:)) ?? .standard
         candidateSkin = CandidateSkin.stored(defaults.string(forKey: "candidateSkin"))
+        candidateCount = (defaults.object(forKey: "candidateCount") as? Int).flatMap { Self.candidateCounts.contains($0) ? $0 : nil } ?? 7
+        candidateDirection = defaults.string(forKey: "candidateDirection").flatMap(CandidateDirection.init(rawValue:)) ?? .row
+        candidateFace = defaults.string(forKey: "candidateFace").flatMap(CandidateFace.init(rawValue:)) ?? .clear
+        candidatePicture = defaults.object(forKey: "candidatePicture") as? Bool ?? true
+        modeHint = defaults.object(forKey: "modeHint") as? Bool ?? true
         #endif
         glassStrength = GlassStrength(rawValue: defaults.string(forKey: "glassStrength") ?? "") ?? .balanced
         candidatePalette = CandidatePalette(rawValue: defaults.string(forKey: "candidatePalette") ?? "") ?? .rose
@@ -276,6 +290,8 @@ final class Engine: ObservableObject {
     @Published var phrasesOnly = false
     @Published var browseCount = 0
     var pool: [IndexedCandidate] = []
+    /// The candidate selected in the candidate window (CandidateList); what is committed without naming one.
+    var marked: IndexedCandidate?
     let explorationLimit = 256
     func candidates() -> [IndexedCandidate] {
         backend?.candidates(limit: explorationLimit) ?? []
@@ -303,13 +319,7 @@ final class Engine: ObservableObject {
         if moduleBuffer != nil {
             let raw = moduleBuffer ?? ""; clear(); snapshot.commit = raw; return
         }
-        if !snapshot.candidates.isEmpty {
-            if snapshot.highlighted == snapshot.candidates.count, snapshot.compactJapanese != nil {
-                chooseCompactJapanese()
-            } else {
-                choose(snapshot.highlighted)
-            }
-        }
+        if let marked { pick(marked) } else if !snapshot.candidates.isEmpty { choose(snapshot.highlighted) }
         var committed = takeCommit()
         while !snapshot.preedit.isEmpty {
             let previous = snapshot.input
@@ -438,6 +448,7 @@ final class Engine: ObservableObject {
             learn(pendingChoices, remainingInput: next.input)
             pendingChoices = []
         } else if next.preedit.isEmpty { pendingChoices = [] }
+        marked = nil
         if browsing { browsing = false }
         if !pool.isEmpty { pool = [] }
         candidateOrder = next.candidates.indices.map { next.page * next.pageSize + $0 }
@@ -555,7 +566,7 @@ final class Engine: ObservableObject {
         predictionContext = ""; predictionSymbols = nil
         candidateOrder = []
         pendingChoices = []
-        browsing = false; pool = []
+        browsing = false; pool = []; marked = nil
     }
     func modeChanged() {
         guard let backend else { return }

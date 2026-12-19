@@ -59,7 +59,7 @@ func runDeskSeatsSmoke(_ h: inout SmokeHarness) {
     inbox.seats(Data([0x9C, 0xB2, 1, 9]))
     inbox.seats(Data("米米莫".utf8))
     h.check(heard == [DeskSeats(mimimo: true)], "貓窩的座位訊息只收固定 4 位元組")
-    let stage = Desk.stage(width: 360, shape: .capsule, chevron: true)
+    let stage = candidateStage(width: 360, shape: .capsule)
     guard let places = CatArrangement.named("ends")?.place(on: stage) else {
         h.check(false, "兩端排列放得下")
         return

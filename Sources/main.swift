@@ -24,24 +24,13 @@ class MeowpuutInputController: IMKInputController {
         return controller
     }
     private func bindCandidates(_ controller: CandidatePanelController) {
-        controller.onChoose = { [weak self] index in
+        controller.onChoose = { [weak self] candidate in
             guard let self, let client = self.client() else { return }
-            // A click chooses what is under it, in the row or in the panel.
-            self.chooseCompactCandidate(index)
+            self.pick(candidate)
             self.deliver(client)
             KeySoundPlayer.shared.play(.pick)
         }
-        controller.onPage = { [weak self] key in
-            guard let self, let client = self.client() else { return }
-            self.engine.key(key)
-            self.deliver(client)
-        }
-        controller.onToggle = { [weak self] in
-            guard let self, let client = self.client() else { return }
-            self.setCandidatesExpanded(!self.candidatesExpanded)
-            self.deliver(client)
-        }
-        controller.onAppearanceChange = { [weak self] in
+        controller.onChange = { [weak self] in
             guard let self, let client = self.client() else { return }
             self.deliver(client)
         }
@@ -52,7 +41,9 @@ class MeowpuutInputController: IMKInputController {
     /// Where the window goes while the client reports no caret: the pointer when this composition began.
     private var pointerAnchor: NSRect?
     private var composing = false
-    private var candidatesExpanded = false
+    /// The preedit's length before this key, for the cats of the window's picture.
+    private var typedLength = 0
+    private static let hint = ModeHint()
     /// The candidate window opened above the caret line (one of the pulse's two candidate bits).
     private var candidatesAbove = false
     /// Inside `handle`: the key's pulse goes out once, when the key is done, not from `deliver`.
@@ -60,18 +51,6 @@ class MeowpuutInputController: IMKInputController {
 
     /// The menu follows the system language, like the settings window it opens.
     private var t: InterfaceText { .system }
-    private var canExpandCandidates: Bool { candidatesCanExpand(engine.snapshot) }
-
-    private func setCandidatesExpanded(_ expanded: Bool) {
-        candidatesExpanded = expanded
-        if expanded && compactCandidateText(engine.snapshot, at: engine.snapshot.highlighted) == nil {
-            engine.snapshot.highlighted = 0
-        }
-        if !expanded && !collapsedCandidateIndices(engine.snapshot).contains(engine.snapshot.highlighted) {
-            engine.snapshot.highlighted = 0
-        }
-    }
-
     private func caret(_ client: IMKTextInput, markedText: String? = nil) -> NSRect? {
         SystemInput.caretRect(markedText: markedText, screens: NSScreen.screens.map(\.frame)) { index in
             var rect = NSRect.zero
@@ -94,8 +73,8 @@ class MeowpuutInputController: IMKInputController {
         if event.type == .flagsChanged {
             if shiftOnly, engine.inputMode == .pinyin, let activeClient {
                 engine.key(Engine.toggleEnglishKey)
-                setCandidatesExpanded(false)
                 deliver(activeClient)
+                showMode(activeClient)
                 return true
             }
             return false
@@ -120,82 +99,23 @@ class MeowpuutInputController: IMKInputController {
             changeInputMode(InputMode.allCases[index], client: client)
             return true
         }
-        if !engine.snapshot.candidates.isEmpty,
-           event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.option],
+        if !candidates.list.isEmpty, event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.option],
            event.keyCode == 123 || event.keyCode == 124 {
-            engine.key(event.keyCode == 123 ? 0xff55 : 0xff56)
-            setCandidatesExpanded(true)
+            _ = candidates.list.key(event.keyCode == 123 ? 0xff55 : 0xff56, modifiers: 0)
             deliver(client)
             return true
         }
         guard let (key, modifiers) = inputKey(event, mode: engine.inputMode, english: engine.english, composing: !engine.snapshot.input.isEmpty) else { return false }
-        if modifiers == 0, key == 0xff1b, candidatesExpanded {
-            setCandidatesExpanded(false)
+        // The window has the key first: it moves, opens, sifts or chooses. What it passes on types.
+        switch candidates.list.key(key, modifiers: modifiers) {
+        case .choose(let candidate):
+            pick(candidate)
             deliver(client)
             return true
-        }
-        if modifiers == 0, key == 0xff54, !candidatesExpanded, canExpandCandidates {
-            setCandidatesExpanded(true)
+        case .redraw:
             deliver(client)
             return true
-        }
-        if candidatesExpanded, [Int32(0xff51), 0xff52, 0xff53, 0xff54].contains(key) {
-            let current = engine.snapshot.highlighted
-            let next = expandedCandidateMove(expandedCandidates(engine.snapshot), from: current, key: key, limit: candidates.gridWidthLimit)
-            if next == current && (key == 0xff54 || key == 0xff53) && !engine.snapshot.lastPage {
-                engine.key(0xff56)
-            } else if next == current && (key == 0xff52 || key == 0xff51) && engine.snapshot.page > 0 {
-                engine.key(0xff55)
-                engine.snapshot.highlighted = max(0, engine.snapshot.candidates.count - 1)
-            } else { engine.snapshot.highlighted = next }
-            deliver(client)
-            return true
-        }
-        if candidatesExpanded, !engine.english {
-            let cells = expandedCandidates(engine.snapshot).count
-            if key == 0xff09, cells > 0 {
-                // Tab steps through every cell of the panel and wraps.
-                engine.snapshot.highlighted = (min(engine.snapshot.highlighted, cells - 1) + (modifiers == 1 ? cells - 1 : 1)) % cells
-                deliver(client)
-                return true
-            }
-            if let index = expandedCandidateShortcut(engine.snapshot, key: key, modifiers: modifiers,
-                                                     shifted: engine.candidateShortcut(0).hasPrefix("⇧")) {
-                let previousInput = engine.snapshot.input
-                chooseCompactCandidate(index)
-                if engine.snapshot.input != previousInput { setCandidatesExpanded(false) }
-                deliver(client)
-                return true
-            }
-        }
-        if !candidatesExpanded {
-            if let next = collapsedCandidateMove(engine.snapshot, key: key, modifiers: modifiers), !engine.english {
-                engine.snapshot.highlighted = next
-                deliver(client)
-                return true
-            }
-            switch collapsedCandidateShortcut(engine.snapshot, key: key, modifiers: modifiers,
-                                              shifted: engine.candidateShortcut(0).hasPrefix("⇧"), english: engine.english) {
-            case .choose(let index):
-                let previousInput = engine.snapshot.input
-                chooseCompactCandidate(index)
-                if engine.snapshot.input != previousInput { setCandidatesExpanded(false) }
-                deliver(client)
-                return true
-            case .expand:
-                setCandidatesExpanded(true)
-                deliver(client)
-                return true
-            case .pass: break
-            }
-        }
-        // Enter or Space on the kept Japanese candidate, in the row or in the panel.
-        let snapshot = engine.snapshot
-        if snapshot.compactJapanese != nil && snapshot.highlighted == snapshot.candidates.count &&
-            modifiers == 0 && (key == 0xff0d || (key == 32 && engine.inputMode == .pinyin)) {
-            chooseCompactCandidate(snapshot.highlighted)
-            deliver(client)
-            return true
+        case .pass: break
         }
         if confirmJapaneseCandidate(engine, key: key, modifiers: modifiers) {
             candidates.candidateChosen()
@@ -205,25 +125,22 @@ class MeowpuutInputController: IMKInputController {
         // No caret moves inside the reading, so Left and Right stay here while composing
         // instead of reaching the app with the marked text open.
         if !engine.snapshot.preedit.isEmpty, key == 0xff51 || key == 0xff53 { return true }
-        let previousInput = engine.snapshot.input
+        let wasEnglish = engine.english
         let handled = engine.key(key, modifiers: modifiers)
         if handled && (key == 32 || key == 0xff0d) { candidates.candidateChosen() }
-        if handled && engine.snapshot.input != previousInput { setCandidatesExpanded(false) }
-        if handled && (key == 0xff52 || key == 0xff54 || key == 0xff09 || key == 0xff55 || key == 0xff56) &&
-            (!collapsedCandidateIndices(engine.snapshot).contains(engine.snapshot.highlighted) ||
-             engine.snapshot.page > 0) && canExpandCandidates {
-            setCandidatesExpanded(true)
-        }
         deliver(client)
+        if engine.english != wasEnglish { showMode(client) }
         return handled
     }
-    private func chooseCompactCandidate(_ index: Int) {
-        if index == engine.snapshot.candidates.count, engine.snapshot.compactJapanese != nil {
-            engine.chooseCompactJapanese()
-        } else {
-            engine.choose(index)
-        }
+    private func pick(_ candidate: IndexedCandidate) {
+        engine.pick(candidate)
         candidates.candidateChosen()
+    }
+    /// 中 or 英 at the caret, when nothing is being composed there.
+    private func showMode(_ client: IMKTextInput) {
+        guard Preferences.shared.modeHint, !composing, let caret = caret(client) else { return }
+        let way = engine.inputMode == .japanese ? ("あ", t("日語", "日语")) : ("中", engine.inputMode == .pinyin ? "拼音" : "注音")
+        Self.hint.show(engine.english ? "英" : way.0, engine.english ? "" : way.1, caret: caret)
     }
     private func deliver(_ client: IMKTextInput) {
         // A pick with the pointer, a page or a focus change: their own pulse. A key sends its pulse in `handle`.
@@ -235,7 +152,6 @@ class MeowpuutInputController: IMKInputController {
             DeskPulseSender.shared.committed(graphemes: PetLedger.shared.committed(commit))
         }
         let preedit = engine.snapshot.preedit
-        if !commit.isEmpty || preedit.isEmpty { setCandidatesExpanded(false) }
         // Before the marked text goes in, the caret is where this composition starts.
         if !preedit.isEmpty && (!composing || !commit.isEmpty) {
             compositionStart = caret(client)
@@ -249,6 +165,7 @@ class MeowpuutInputController: IMKInputController {
             compositionStart = nil
             pointerAnchor = nil
             candidatesAbove = false
+            typedLength = 0
             Self.sharedCandidates?.hide()
             return
         }
@@ -264,12 +181,16 @@ class MeowpuutInputController: IMKInputController {
             pointerAnchor = NSRect(origin: NSEvent.mouseLocation, size: NSSize(width: 0, height: 18))
         }
         guard let rect = anchor ?? pointerAnchor else { return }
-        candidates.show(expanded: candidatesExpanded, canExpand: canExpandCandidates, caret: rect, start: compositionStart)
+        Self.hint.hide()
+        let length = (preedit as NSString).length
+        candidates.show(chosen: !commit.isEmpty, act: !commit.isEmpty ? .pick : length > typedLength ? .step : length < typedLength ? .delete : .rest,
+                        caret: rect, start: compositionStart)
+        typedLength = length
         candidatesAbove = (candidates.panel?.frame.midY ?? rect.midY) > rect.maxY
     }
 
     private func publishPulse() {
-        DeskPulseSender.shared.publish(composing: composing, expanded: candidatesExpanded, above: candidatesAbove)
+        DeskPulseSender.shared.publish(composing: composing, expanded: Self.sharedCandidates?.isOpen ?? false, above: candidatesAbove)
     }
 
     /// 桌面貓 (docs/SETTINGS.md `deskPets`, under 米米莫與莫莫 `catGlassSkin`): pulses go out only while both are
@@ -295,7 +216,7 @@ class MeowpuutInputController: IMKInputController {
         ChoiceMemory.shared.compactIfNeededAsync()
         PetLedger.shared.flushNow()
         Preferences.shared.flushSettings()
-        engine.clear(); anchor = nil; compositionStart = nil; pointerAnchor = nil; composing = false; setCandidatesExpanded(false); Self.sharedCandidates?.hide()
+        engine.clear(); anchor = nil; compositionStart = nil; pointerAnchor = nil; composing = false; typedLength = 0; Self.sharedCandidates?.hide(); Self.hint.hide()
     }
     override func commitComposition(_ sender: Any!) {
         if let client = self.client(), engine.isReady { engine.finishComposition(); deliver(client) }
@@ -336,32 +257,17 @@ class MeowpuutInputController: IMKInputController {
             choice.state = engine.inputMode == mode ? .on : .off
         }
         menu.addItem(.separator())
-        for (title, key, on) in [(t("米米莫與莫莫", "米米莫与莫莫"), "cats", preferences.catGlassSkin),
-                                 (t("節日裝扮", "节日装扮"), "festival", preferences.festivalOutfits)] {
-            let toggle = menu.addItem(withTitle: title, action: #selector(switchAppearance(_:)), keyEquivalent: "")
-            toggle.target = self
-            toggle.representedObject = key + ":" + (on ? "off" : "on")
-            toggle.state = on ? .on : .off
+        func add(_ choice: CandidateMenu.Choice, to menu: NSMenu) {
+            let item = menu.addItem(withTitle: choice.name, action: #selector(switchAppearance(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = choice.command
+            item.state = choice.on ? .on : .off
         }
-        let groups: [(String, [(String, String, Bool)])] = [
-            ("位置", [(t("每天換", "每天换"), "place:" + CatSchedule.daily, preferences.catPlacement == CatSchedule.daily)]
-                + CatArrangement.all.map { ($0.name(t), "place:" + $0.id, $0.id == preferences.catPlacement) }),
-            (t("造型", "造型"), GlassShape.allCases.map { ($0.name(t), "shape:" + $0.rawValue, $0 == preferences.glassShape) }),
-            (t("色調", "色调"), CandidateTone.allCases.map { ($0.name(t), "tone:" + $0.rawValue, $0 == preferences.candidateTone) }),
-            (t("候選字級", "候选字号"), CandidateTextSize.allCases.map { ($0.name(t), "text-size:" + $0.rawValue, $0 == preferences.candidateTextSize) }),
-            (t("候選窗大小", "候选窗大小"), CandidateWindowSize.allCases.map { ($0.name(t), "window-size:" + $0.rawValue, $0 == preferences.candidateWindowSize) }),
-            (t("色系", "色系"), CandidatePalette.allCases.map { ($0.name(t), "palette:" + $0.rawValue, $0 == preferences.candidatePalette) }),
-            (t("玻璃", "玻璃"), GlassStrength.allCases.map { ($0.name(t), "glass:" + $0.rawValue, $0 == preferences.glassStrength) }),
-        ]
-        for (title, values) in groups {
-            let parent = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
-            let submenu = NSMenu(title: title)
-            for (name, value, on) in values {
-                let item = submenu.addItem(withTitle: name, action: #selector(switchAppearance(_:)), keyEquivalent: "")
-                item.target = self; item.representedObject = value
-                item.state = on ? .on : .off
-            }
-            parent.submenu = submenu
+        CandidateMenu.switches().forEach { add($0, to: menu) }
+        for group in CandidateMenu.groups() {
+            let submenu = NSMenu(title: group.title)
+            menu.addItem(withTitle: group.title, action: nil, keyEquivalent: "").submenu = submenu
+            group.choices.forEach { add($0, to: submenu) }
         }
         return menu
     }
@@ -378,6 +284,7 @@ class MeowpuutInputController: IMKInputController {
             engine.english = false
         } else { NSSound.beep() }
         deliver(client)
+        showMode(client)
     }
     @objc private func switchInputMode(_ sender: Any) {
         guard let item = SystemInput.menuItem(from: sender), let name = item.representedObject as? String, let mode = InputMode(rawValue: name),
@@ -418,13 +325,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let at = CommandLine.arguments.firstIndex(of: "--glyph-shots") {
-            // The 字景 window rendered offscreen to PNG, with the per-key cost (Sources/SmokeGlyph.swift).
-            #if MEOWPUUT_GLYPH
-            exit(runGlyphShots(directory: CommandLine.arguments.dropFirst(at + 1).first ?? "glyph-shots"))
-            #else
-            exit(2)
-            #endif
+        if let at = CommandLine.arguments.firstIndex(of: "--candidate-shots") {
+            // The candidate window rendered offscreen to PNG, with the per-key cost (Sources/SmokeCandidates.swift).
+            exit(runCandidateShots(directory: CommandLine.arguments.dropFirst(at + 1).first ?? "candidate-shots"))
         }
         if CommandLine.arguments.contains("--smoke-languages") { smoke(); return }
         if CommandLine.arguments.contains("--smoke") { smoke(); return }

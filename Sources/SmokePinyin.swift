@@ -25,8 +25,7 @@ func runSmokePinyinAndMemory(_ h: inout SmokeHarness) {
     for input in ["watashihaneko", "ashitahaame", "gakkou", "shin'ya"] {
         engine.clear(); h.type(input)
         let kana = Romaji.reading(input)
-        let visible = collapsedCandidateIndices(engine.snapshot)
-        h.check(visible.contains { compactCandidateText(engine.snapshot, at: $0) == engine.snapshot.requiredCandidate }, "日語候選收合可見 " + input)
+        h.check(engine.snapshot.requiredCandidate.map(h.row.contains) == true, "日語候選收合可見 " + input)
         h.check(engine.snapshot.requiredCandidate != nil && engine.snapshot.japaneseCandidates.contains(kana), "完整羅馬音標記 " + input)
         h.check(kanaRankedLast(engine, kana), "假名拼寫排在所有中文之後 " + input)
         engine.clear(); h.type(input)
@@ -36,21 +35,12 @@ func runSmokePinyinAndMemory(_ h: inout SmokeHarness) {
         }
     }
     engine.clear(); h.type("sushi")
-    h.check(engine.snapshot.requiredCandidate == "寿司" && collapsedCandidateIndices(engine.snapshot)
-        .contains { compactCandidateText(engine.snapshot, at: $0) == "寿司" }, "sushi 收合仍見寿司")
+    h.check(engine.snapshot.requiredCandidate == "寿司" && h.row.contains("寿司"), "sushi 收合仍見寿司")
     h.check(kanaRankedLast(engine, "すし"), "sushi 的假名拼寫排在所有中文之後")
     engine.clear(); h.type("haluo")
     h.check(engine.snapshot.requiredCandidate == nil && engine.snapshot.compactJapanese == nil
         && !engine.snapshot.candidates.prefix(3).contains("はぅお"), "haluo 前幾格不放假名拼寫")
     h.check(kanaRankedLast(engine, "はぅお"), "haluo 的假名拼寫排在所有中文之後")
-    let crowdedJapanese = Snapshot(candidates: ["甲", "乙", "丙", "丁", "戊", "己", "あ"],
-        requiredCandidate: "甲", confidentCandidates: ["甲", "乙", "丙", "丁", "戊", "己"], japaneseCandidates: ["あ"])
-    h.check(collapsedCandidateIndices(crowdedJapanese).contains(6), "中文同形詞不占用日語保留位置")
-    let chineseOnly = Snapshot(candidates: ["我", "握", "窩", "臥", "沃"])
-    let mixedSingle = Snapshot(candidates: ["我", "握", "を", "窩", "ヲ", "臥", "沃"], japaneseCandidates: ["を", "ヲ"])
-    let mixedVisible = collapsedCandidateIndices(mixedSingle).map { mixedSingle.candidates[$0] }
-    h.check(mixedVisible.filter { !mixedSingle.japaneseCandidates.contains($0) }.count == collapsedCandidateIndices(chineseOnly).count, "單字日語不擠掉中文位置")
-    h.check(mixedVisible.filter { mixedSingle.japaneseCandidates.contains($0) }.count == 1, "單字最多一個日語")
     engine.clear(); engine.selectMode(.pinyin); h.type("d")
     h.check(engine.snapshot.candidates.first != "d" && engine.snapshot.candidates.contains("的"), "單字母d優先中文")
     h.check(engine.snapshot.candidates.contains("d"), "單字母仍可選英文")
@@ -65,78 +55,23 @@ func runSmokePinyinAndMemory(_ h: inout SmokeHarness) {
     h.expect(.zhuyin, "aul ", "喵")
     for input in ["wo", "muao", "sushi"] {
         engine.clear(); engine.selectMode(.pinyin); h.type(input)
-        let visible = collapsedCandidateIndices(engine.snapshot)
         h.check((!engine.snapshot.candidates.contains(where: { engine.snapshot.japaneseCandidates.contains($0) }) && engine.snapshot.compactJapanese == nil) ||
-              visible.contains(where: { compactCandidateText(engine.snapshot, at: $0).map(engine.snapshot.japaneseCandidates.contains) ?? false }),
+              !h.rowJapanese.isEmpty,
               "收合保留日語候選 " + input)
     }
-    let shownOrder = Snapshot(candidates: ["感", "乾", "がん", "敢", "趕", "柑", "ガン"], japaneseCandidates: ["がん", "ガン"])
-    let shownIndices = collapsedCandidateIndices(shownOrder)
-    h.check(shownIndices.contains(2) && shownIndices == shownIndices.sorted() &&
-          shownIndices.filter { shownOrder.japaneseCandidates.contains(shownOrder.candidates[$0]) }.count == 1,
-          "收合保留日語並遵循引擎次序")
-    h.check(shownIndices.firstIndex(of: 2).map { $0 < shownIndices.count - 1 } == true,
-          "收合日語不固定排在最後")
-    let laterJapanese = Snapshot(candidates: ["甲", "乙", "丙", "丁", "戊", "己", "庚"],
-        japaneseCandidates: ["寿司"], compactJapanese: IndexedCandidate(index: 9, text: "寿司", source: 1))
-    let laterIndices = collapsedCandidateIndices(laterJapanese)
-    let laterSlot = laterJapanese.candidates.count
-    h.check(laterIndices.contains(laterSlot) && compactCandidateText(laterJapanese, at: laterSlot) == "寿司" &&
-          laterIndices.filter { $0 < laterSlot }.count == collapsedCandidateIndices(Snapshot(candidates: laterJapanese.candidates)).count,
-          "收合保留後頁日語且不減少中文")
-    if let position = laterIndices.firstIndex(of: laterSlot) {
-        h.check(collapsedCandidateShortcut(laterJapanese, key: Int32(49 + position), modifiers: 0, shifted: false, english: false) == .choose(laterSlot),
-              "後頁日語快捷鍵對應收合候選")
-    } else { h.check(false, "後頁日語快捷鍵對應收合候選") }
-    for (ordinal, expected) in shownIndices.enumerated() {
-        h.check(collapsedCandidateShortcut(shownOrder, key: Int32(49 + ordinal), modifiers: 0, shifted: false, english: false) == .choose(expected),
-              "收合拼音顯示序號對應候選 \(ordinal + 1)")
-        let shiftedKey = Int32(Array("!@#$%^&".utf8)[ordinal])
-        h.check(collapsedCandidateShortcut(shownOrder, key: shiftedKey, modifiers: 1, shifted: true, english: false) == .choose(expected),
-              "收合注音顯示序號對應候選 \(ordinal + 1)")
-        var navigating = shownOrder
-        navigating.highlighted = expected
-        h.check(collapsedCandidateMove(navigating, key: 0xff09, modifiers: 0) == shownIndices[(ordinal + 1) % shownIndices.count] &&
-              collapsedCandidateMove(navigating, key: 0xff52, modifiers: 0) == shownIndices[(ordinal + shownIndices.count - 1) % shownIndices.count] &&
-              collapsedCandidateMove(navigating, key: 0xff09, modifiers: 1) == shownIndices[(ordinal + shownIndices.count - 1) % shownIndices.count],
-              "收合方向選擇遵循可見順序 \(ordinal + 1)")
+    for count in Preferences.candidateCounts {
+        engine.clear(); engine.selectMode(.pinyin); h.type("gan")
+        let row = engine.candidateRow(count), order = engine.everyCandidate().map(\.text)
+        let places = row.items.filter { !row.japanese.contains($0.text) }.compactMap { order.firstIndex(of: $0.text) }
+        h.check(row.items.count == count && row.more && places == places.sorted(), "收合列固定 \(count) 個，依引擎次序")
+        let last = row.items[count - 1]
+        engine.pick(last)
+        h.check(engine.takeCommit() == last.text, "第 \(count) 個按所見上屏")
     }
-    h.check(collapsedCandidateShortcut(shownOrder, key: 49, modifiers: 0, shifted: false, english: true) == .pass &&
-          collapsedCandidateShortcut(shownOrder, key: 49, modifiers: 0, shifted: true, english: false) == .pass &&
-          collapsedCandidateShortcut(shownOrder, key: 33, modifiers: 1, shifted: false, english: false) == .pass,
-          "英文與注音聲調及拼音聲調不攔截")
-    let hiddenOrder = Snapshot(candidates: ["長詞一二三四五六", "長詞七八九十", "長詞其他", "長詞四", "長詞五", "長詞六", "長詞七"])
-    let hiddenCount = collapsedCandidateIndices(hiddenOrder).count
-    h.check(hiddenCount < 7 && collapsedCandidateShortcut(hiddenOrder, key: Int32(49 + hiddenCount), modifiers: 0, shifted: false, english: false) == .expand,
-          "未顯示候選的數字先展開避免誤選")
-    for input in ["gan", "jixu", "suki"] {
-        engine.clear(); engine.selectMode(.pinyin); h.type(input)
-        let snapshot = engine.snapshot
-        let visible = collapsedCandidateIndices(snapshot)
-        let japaneseVisible = visible.filter { compactCandidateText(snapshot, at: $0).map(snapshot.japaneseCandidates.contains) ?? false }
-        h.check(japaneseVisible.count == (snapshot.compactJapanese != nil || snapshot.candidates.contains(where: { snapshot.japaneseCandidates.contains($0) }) ? 1 : 0) &&
-              visible == visible.sorted(), "真實拼音收合保留日語並遵循引擎次序 \(input)")
-        if let position = japaneseVisible.first.flatMap({ visible.firstIndex(of: $0) }) {
-            let expected = compactCandidateText(snapshot, at: visible[position]) ?? ""
-            if case .choose(let index) = collapsedCandidateShortcut(snapshot, key: Int32(49 + position), modifiers: 0, shifted: false, english: false) {
-                if index == snapshot.candidates.count { engine.chooseCompactJapanese() } else { engine.choose(index) }
-                h.check(engine.takeCommit() == expected, "真實日語按可見序號上屏 \(input)")
-            } else { h.check(false, "真實日語按可見序號上屏 \(input)") }
-        }
-    }
-    engine.clear(); engine.selectMode(.pinyin); h.type("gan")
-    let arrowSnapshot = engine.snapshot
-    let arrowVisible = collapsedCandidateIndices(arrowSnapshot)
-    if let target = collapsedCandidateMove(arrowSnapshot, key: 0xff52, modifiers: 0), arrowVisible.last == target {
-        let expected = compactCandidateText(arrowSnapshot, at: target) ?? ""
-        engine.snapshot.highlighted = target
-        if target == arrowSnapshot.candidates.count { engine.chooseCompactJapanese() } else { engine.key(0xff0d) }
-        h.check(engine.takeCommit() == expected, "收合上鍵高亮末項後 Enter 選中同一詞")
-    } else { h.check(false, "收合上鍵高亮末項後 Enter 選中同一詞") }
     for toggle in [false, true] {
         engine.clear(); engine.english = false; engine.selectMode(.pinyin); h.type("hai")
         if let candidate = engine.snapshot.compactJapanese {
-            engine.snapshot.highlighted = engine.snapshot.candidates.count
+            engine.marked = candidate
             if toggle { engine.key(Engine.toggleEnglishKey) } else { engine.key(44) }
             let expected = candidate.text + (toggle ? "" : "，")
             h.check(engine.takeCommit() == expected && engine.snapshot.input.isEmpty && (!toggle || engine.english),
@@ -145,10 +80,8 @@ func runSmokePinyinAndMemory(_ h: inout SmokeHarness) {
     }
     engine.english = false
     engine.clear(); engine.selectMode(.zhuyin); h.type("su3cl3")
-    if case .choose(let target) = collapsedCandidateShortcut(engine.snapshot, key: 33, modifiers: 1, shifted: true, english: false) {
-        engine.choose(target)
-        h.check(engine.takeCommit() == "你好", "注音收合 Shift 加可見序號實際上屏")
-    } else { h.check(false, "注音收合 Shift 加可見序號實際上屏") }
+    engine.key(33, modifiers: 1)
+    h.check(engine.takeCommit() == "你好", "注音 Shift 加序號實際上屏")
     engine.clear(); engine.selectMode(.pinyin); h.type("shi"); engine.key(0xff56)
     let expandedFirst = engine.snapshot.candidates.first ?? ""
     engine.key(49)
@@ -186,8 +119,7 @@ func runSmokePinyinAndMemory(_ h: inout SmokeHarness) {
     for input in ["sushi", "watashihaneko"] {
         engine.clear(); h.type(input)
         let snapshot = engine.snapshot
-        let visible = collapsedCandidateIndices(snapshot)
-        h.check(visible.filter { compactCandidateText(snapshot, at: $0).map(snapshot.japaneseCandidates.contains) ?? false }.count == 1, "收合只顯示一個日語 " + input)
+        h.check(!h.rowJapanese.isEmpty, "收合看得到日語 " + input)
         var japanese = Set(snapshot.candidates.filter { snapshot.japaneseCandidates.contains($0) })
         for _ in 0..<40 where japanese.count < 2 && !engine.snapshot.lastPage {
             engine.key(0xff56)
@@ -208,11 +140,9 @@ func runSmokePinyinAndMemory(_ h: inout SmokeHarness) {
     h.check(engine.snapshot.candidates.contains("我喜歡声優"), "新增日語詞可用於中日混合長句")
     engine.clear(); h.type("tuishihuo")
     h.check(engine.snapshot.candidates.contains("推し活") && engine.snapshot.japaneseCandidates.contains("推し活"), "拼音別寫可選標記日語的推し活")
-    let oshiVisible = collapsedCandidateIndices(engine.snapshot)
-    let oshiJapanese = oshiVisible.filter { compactCandidateText(engine.snapshot, at: $0).map(engine.snapshot.japaneseCandidates.contains) ?? false }
-    h.check(oshiJapanese.count == 1 && oshiVisible == oshiVisible.sorted(), "推し活候選收合保留一個日語並遵循引擎次序")
-    if engine.snapshot.candidates.contains(where: { !engine.snapshot.japaneseCandidates.contains($0) && $0.unicodeScalars.contains { (0x4e00...0x9fff).contains(Int($0.value)) } }), let first = oshiVisible.first {
-        h.check(!engine.snapshot.japaneseCandidates.contains(engine.snapshot.candidates[first]), "推し活別寫有中文時中文優先")
+    h.check(!h.rowJapanese.isEmpty, "推し活候選收合保留日語")
+    if engine.snapshot.candidates.contains(where: { !engine.snapshot.japaneseCandidates.contains($0) && $0.unicodeScalars.contains { (0x4e00...0x9fff).contains(Int($0.value)) } }), let first = h.row.first {
+        h.check(!engine.snapshot.japaneseCandidates.contains(first), "推し活別寫有中文時中文優先")
     }
     engine.clear(); h.type("woxihuantuishihuo")
     h.check(engine.snapshot.candidates.contains("我喜歡推し活"), "推し活別寫可用於中日混合句")

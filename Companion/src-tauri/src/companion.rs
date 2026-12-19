@@ -107,7 +107,7 @@ impl Default for CompanionState {
     fn default() -> Self {
         Self {
             first_run_done: false,
-            skin: "daily".to_owned(),
+            skin: "glyph".to_owned(),
             hero_layout: "pinyin".to_owned(),
             cloud_opt_in: false,
             install_id: String::new(),

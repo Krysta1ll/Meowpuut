@@ -167,10 +167,17 @@ extension Engine {
         return handled
     }
 
+    /// What the punctuation list or the typed module trigger offers.
+    var modulePhrases: [String] {
+        guard let buffer = moduleBuffer else { return [] }
+        if buffer == "`" { return ["，", "。", "？", "！", "、", "；", "：", "「", "」", "『", "』", "（", "）", "……", "——", "《", "》", "〈", "〉", "·", "～", "/", "\\", "-", "_", "?", ";", ":"] }
+        return Preferences.shared.modules.filter { $0.trigger.hasPrefix(buffer) }.flatMap(\.phrases)
+    }
+
     func moduleSnapshot(page requestedPage: Int = 0) {
         guard let buffer = moduleBuffer else { snapshot = Snapshot(); return }
-        let matches = Preferences.shared.modules.filter { buffer == $0.trigger || $0.trigger.hasPrefix(buffer) }
-        let phrases = buffer == "`" ? ["，", "。", "？", "！", "、", "；", "：", "「", "」", "『", "』", "（", "）", "……", "——", "《", "》", "〈", "〉", "·", "～", "/", "\\", "-", "_", "?", ";", ":"] : matches.flatMap(\.phrases)
+        let phrases = modulePhrases
+        marked = nil
         let page = max(0, min(requestedPage, max(0, (phrases.count - 1) / 7)))
         snapshot = Snapshot(preedit: buffer == "`" ? "標點" : buffer, candidates: Array(phrases.dropFirst(page * 7).prefix(7)), page: page, lastPage: (page + 1) * 7 >= phrases.count, input: buffer)
     }

@@ -87,6 +87,7 @@ final class ChineseWithJapaneseBackend: InputBackend {
         let choice = choices[index]
         return IndexedCandidate(index: index, text: choice.text, backendIndex: choice.index, source: choice.source, metadata: choice.metadata)
     }
+    var session: OpaquePointer? { engines[locked ?? 0].session }
     func predict(context: String, limit: Int) -> [String] { engines[0].predict(context: context, limit: limit) }
     func setSimplified(_ value: Bool) {
         guard simplified != value else { return }

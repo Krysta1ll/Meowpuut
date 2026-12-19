@@ -40,7 +40,8 @@ extension CandidatePalette {
 }
 
 /// Applies one appearance choice from a menu: "shape:wave", "tone:dark",
-/// "palette:sage", "glass:soft", "cats:off", "place:daily", "festival:on".
+/// "palette:sage", "glass:soft", "cats:off", "place:daily", "festival:on",
+/// "count:7", "direction:column", "face:pixel", "picture:off".
 @discardableResult
 func applyAppearance(_ command: String, to preferences: Preferences = .shared) -> Bool {
     let parts = command.split(separator: ":", maxSplits: 1).map(String.init)
@@ -56,6 +57,18 @@ func applyAppearance(_ command: String, to preferences: Preferences = .shared) -
     case "text-size":
         guard let size = CandidateTextSize(rawValue: value) else { return false }
         preferences.candidateTextSize = size
+    case "count":
+        guard let count = Int(value), Preferences.candidateCounts.contains(count) else { return false }
+        preferences.candidateCount = count
+    case "direction":
+        guard let direction = CandidateDirection(rawValue: value) else { return false }
+        preferences.candidateDirection = direction
+    case "face":
+        guard let face = CandidateFace(rawValue: value) else { return false }
+        preferences.candidateFace = face
+    case "picture":
+        guard value == "on" || value == "off" else { return false }
+        preferences.candidatePicture = value == "on"
     case "window-size":
         guard let size = CandidateWindowSize(rawValue: value) else { return false }
         preferences.candidateWindowSize = size
@@ -155,7 +168,7 @@ struct TypingCandidates: View {
                 Text(engine.modeLabel).font(.caption).foregroundStyle(.secondary).fixedSize()
             }
             if !engine.snapshot.candidates.isEmpty || engine.browsing {
-                let marked = markedJapanese(engine.snapshot)
+                let marked = engine.inputMode == .japanese ? [] : Set(engine.snapshot.japaneseCandidates)
                 VStack(spacing: 3) {
                     ForEach(Array(engine.snapshot.candidates.prefix(7).enumerated()), id: \.offset) { index, candidate in
                         let selected = index == engine.snapshot.highlighted
@@ -214,44 +227,27 @@ struct TypingCandidates: View {
     }
 }
 
-/// The candidate window as it will look, on a backdrop that shows the glass.
-private struct AppearancePreview: View {
-    @Environment(\.colorScheme) private var systemScheme
+/// The candidate window as it will look: the window's own view on sample candidates.
+private struct AppearancePreview: NSViewRepresentable {
     @ObservedObject var preferences = Preferences.shared
-    @StateObject private var sample = Engine(deferredMode: .pinyin)
-    @State private var expanded = false
-    var t: InterfaceText
 
-    private var dark: Bool {
-        switch preferences.candidateTone {
-        case .system: systemScheme == .dark
-        case .light: false
-        case .dark: true
-        }
+    final class Holder {
+        let engine = Engine(deferredMode: .pinyin)
+        lazy var controller = CandidatePanelController(engine: engine)
     }
-
-    var body: some View {
-        GlassCandidateView(engine: sample, cats: preferences.catGlassSkin, expanded: expanded, canExpand: true, visible: false,
-                           onChoose: { sample.snapshot.highlighted = $0 }, onPage: { _ in }, onToggle: { expanded.toggle() })
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity)
-            .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(LinearGradient(colors: dark ? [Color(red: 0.10, green: 0.12, blue: 0.17), Color(red: 0.26, green: 0.20, blue: 0.24)]
-                                                      : [Brand.paper, Color(red: 0.80, green: 0.86, blue: 0.90)],
-                                         startPoint: .leading, endPoint: .trailing))
-            }
-            .onAppear { fill() }
-            .onChange(of: preferences.simplified) { _, _ in fill() }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(t("候選窗預覽", "候选窗预览"))
+    func makeCoordinator() -> Holder { Holder() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        let (engine, controller) = (context.coordinator.engine, context.coordinator.controller)
+        let words = preferences.simplified ? ["你好", "你号", "拟好", "逆号", "你", "泥", "尼"] : ["你好", "妳好", "你號", "擬好", "你", "泥", "尼"]
+        engine.snapshot = Snapshot(preedit: "nihao", candidates: words, candidateDetails: words.enumerated().map { IndexedCandidate(index: $0.offset, text: $0.element) }, input: "nihao")
+        let caret = NSRect(x: 400, y: 500, width: 1, height: 18), room = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        controller.onChange = { updateNSView(view, context: context) }
+        guard controller.layout(caret: caret, start: caret, screens: [CandidateScreen(frame: room, visibleFrame: room)]) != nil, let window = controller.view else { return }
+        if window.superview !== view { view.addSubview(window) }
+        window.frame = CGRect(origin: .zero, size: window.fittingLayoutSize)
     }
-
-    private func fill() {
-        let words = preferences.simplified ? ["你好", "你好呀", "拟好", "逆号", "にはお"] : ["你好", "妳好", "你好呀", "擬好", "にはお"]
-        sample.snapshot = Snapshot(preedit: "nihao", candidates: words, input: "nihao",
-                                   confidentCandidates: Array(words.prefix(4)), japaneseCandidates: ["にはお"])
-    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? { context.coordinator.controller.view?.fittingLayoutSize }
 }
 
 struct Studio: View {
@@ -426,7 +422,7 @@ struct Studio: View {
     }
 
     @ViewBuilder private var appearance: some View {
-        AppearancePreview(t: t)
+        AppearancePreview()
         appearanceGroup(t("候選窗", "候选窗")) {
             appearanceRow(t("造型", "造型")) {
                 Picker(t("造型", "造型"), selection: $preferences.glassShape) {
@@ -573,12 +569,13 @@ struct Studio: View {
             ("⌃⌥1 / 2 / 3", t("注音／拼音／日語", "注音／拼音／日语")),
             ("1–7", t("拼音選詞", "拼音选词")),
             ("⇧1–7", t("注音、日語選詞", "注音、日语选词")),
-            ("Tab / ⇧Tab · → / ←", t("下一個／上一個候選", "下一个／上一个候选")),
+            ("→ / ←", t("下一個／上一個候選", "下一个／上一个候选")),
             ("Enter", t("確認候選；拼音、日語也可按空格", "确认候选；拼音、日语也可按空格")),
             ("⇧Enter", t("輸出原始字母", "输出原始字母")),
             ("↓ / Esc", t("展開／收起候選", "展开／收起候选")),
             ("↑ ↓ ← →", t("展開後在候選間移動", "展开后在候选间移动")),
-            ("⌥← / ⌥→ · Page Up / Page Down", t("翻頁", "翻页")),
+            ("Tab / ⇧Tab", t("展開後換分類", "展开后换分类")),
+            ("⌥← / ⌥→ · Page Up / Page Down", t("一次捲五列", "一次卷五行")),
             ("Shift", t("拼音單按切換中英", "拼音单按切换中英")),
             ("⌥Space", t("本機短語", "本机短语")),
         ]

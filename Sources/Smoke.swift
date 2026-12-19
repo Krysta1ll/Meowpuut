@@ -14,6 +14,13 @@ struct SmokeHarness {
         for key in value.utf8 { engine.key(Int32(key)) }
     }
 
+    /// The candidate window's closed row, and the Japanese words in it.
+    var row: [String] { engine.candidateRow(7).items.map(\.text) }
+    var rowJapanese: [String] {
+        let row = engine.candidateRow(7)
+        return row.items.map(\.text).filter(row.japanese.contains)
+    }
+
     mutating func expect(_ mode: InputMode, _ input: String, _ expected: String) {
         engine.clear(); engine.selectMode(mode); type(input)
         print("\(mode.rawValue) \(input) → \(engine.snapshot.candidates)")
@@ -289,8 +296,9 @@ func runIndependentSmoke() -> Never {
     let nextPinyin = engine.snapshot.candidates[0]
     engine.key(49); h.check(engine.takeCommit() == nextPinyin, "拼音換頁後數字索引正確")
     engine.clear(); h.type("nihap")
-    h.check(engine.snapshot.candidates.first == "你好", "常見鄰鍵誤拼優先於無意義拼接")
-    engine.key(49); h.check(engine.takeCommit() == "你好", "誤拼候選數字選取")
+    // ni ha p may go on as a word, so it leads as typed; the correction is still in the closed row.
+    if let hello = engine.candidateRow(7).items.first(where: { $0.text == "你好" }) { engine.pick(hello) }
+    h.check(engine.takeCommit() == "你好", "常見鄰鍵誤拼的修正在收合列裡")
     engine.clear(); h.type("nihaozzzv")
     engine.key(49)
     h.check(engine.takeCommit() == "你" && engine.snapshot.input == "haozzzv", "單字回退保留未轉換拼音")

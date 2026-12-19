@@ -34,9 +34,14 @@ macOS 版喵撲的輸入法設定存在一個 JSON 檔，供另一個配套 app 
 | `activityHidden` | 字串陣列 | 不記錄的 App（bundle id，不分大小寫，最多 256 個） | `[]` |
 | `candidateTone` | 字串 | 色調 | `system` |
 | `candidatePalette` | 字串 | 色系 | `rose` |
-| `candidateTextSize` | 字串 | 候選字級 | `standard` |
-| `candidateWindowSize` | 字串 | 候選窗大小 | `standard` |
-| `candidateSkin` | 字串 | 候選窗的皮膚：`glass`（日常玻璃）或 `glyph`（字景，衣櫥 No.04）。其他值當作 `glass` | `glass` |
+| `candidateTextSize` | 字串 | 候選字大小 | `standard` |
+| `candidateWindowSize` | 字串 | 玻璃候選窗的留白 | `standard` |
+| `candidateSkin` | 字串 | 候選窗的皮膚：`glyph`（字景）或 `glass`（日常玻璃）。其他值當作 `glyph` | `glyph` |
+| `candidateCount` | 整數 | 收合時顯示幾個候選：5、7、9 | `7` |
+| `candidateDirection` | 字串 | 收合時的方向：`row`（橫式）或 `column`（直式） | `row` |
+| `candidateFace` | 字串 | 字景候選字的字體：`clear`（系統字）或 `pixel`（像素字） | `clear` |
+| `candidatePicture` | 布林 | 字景右端的風景 | `true` |
+| `modeHint` | 布林 | 換中英時在游標旁顯示「中」或「英」 | `true` |
 | `glassStrength` | 字串 | 玻璃強度 | `balanced` |
 | `glassShape` | 字串 | 造型 | `capsule` |
 | `festivalOutfits` | 布林 | 節日裝扮總開關 | `true` |

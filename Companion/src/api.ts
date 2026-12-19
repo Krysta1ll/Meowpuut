@@ -335,11 +335,11 @@ export async function onBackend(event: "steam-settled" | "share-changed" | "phot
 const params = new URLSearchParams(location.search);
 const fake = {
   settings: {
-    inputMode: "pinyin", simplified: false, mixJapanese: false, candidateTextSize: "standard", candidateSkin: "glass", palette: "rose", glassShape: "capsule",
+    inputMode: "pinyin", simplified: false, mixJapanese: false, candidateTextSize: "standard", candidateSkin: "glyph", palette: "rose", glassShape: "capsule",
     deskPets: true, catsOn: true, typingSeat: "split", activityStats: params.has("activity"), activityPaused: false, activityHidden: ["com.apple.Safari"],
   } as Settings,
   companion: {
-    firstRunDone: true, skin: "daily", heroLayout: "pinyin", cloudOptIn: false, catsOut: true, achievementsOn: true,
+    firstRunDone: true, skin: "glyph", heroLayout: "pinyin", cloudOptIn: false, catsOut: true, achievementsOn: true,
     progress: { epoch: 1, lastDay: 0, lifetimeDays: 0, maxDayGraphemes: 0, unlocked: ["CHARS_1", "LOCAL_DAWN"] },
     share: { on: false, showApp: false, showTrack: false, limit: "hour", endsAtMs: 0, day: 0 }, explained: [],
   } as CompanionState,

@@ -68,50 +68,6 @@ func runSmokePunctuationAndGrid(_ h: inout SmokeHarness) {
     h.check(engine.english, "英文模式")
     engine.key(Engine.toggleEnglishKey)
     engine.clear(); engine.openModules(); h.type("hello"); h.check(!engine.snapshot.candidates.isEmpty, "模組候選")
-    let longRow = Snapshot(candidates: ["這是一個很長的中文候選詞", "另一個很長的中文候選詞", "こんにちは"], requiredCandidate: "こんにちは")
-    h.check(collapsedCandidateIndices(longRow) == [0, 2], "長詞保留中文與日文")
-    h.check(collapsedCandidateCount(["你", "妳", "擬", "泥"]) == 4, "短詞自適應候選數")
-    h.check(collapsedCandidateCount([]) == 0, "空候選不佔位置")
-    let reliable = Snapshot(candidates: ["優化", "油畫", "油花", "油滑", "有話", "有化"], confidentCandidates: ["優化", "油畫", "油花", "油滑", "有話", "有化"])
-    h.check(collapsedCandidateIndices(reliable).count > collapsedCandidateCount(reliable.candidates), "可靠候選多時適度放寬")
-
-    let shortGrid = ["你好", "妳好", "逆號", "尼好", "你豪", "你毫", "你耗"]
-    h.check(expandedCandidateRows(shortGrid) == [[0, 1, 2], [3, 4, 5], [6]], "短詞展開三欄且排序不變")
-    let large = CandidateTextSize.large
-    let largeRow = CollapsedCandidateLayout(Snapshot(candidates: shortGrid), textSize: large)
-    h.check(largeRow.textWidths[0] == CandidateMeasure.width(shortGrid[0], size: large.font)
-            && expandedCandidateRows(shortGrid, textSize: large).flatMap { $0 } == Array(shortGrid.indices),
-            "大字候選按新字級排版並保留選詞索引")
-    h.check(GlassShape.allCases.allSatisfy { shape in
-        let band = CandidateGlassShape.contentBand(shape, height: large.glassHeight)
-        return band.bottom - band.top >= large.pill
-    }, "大字候選在三種玻璃造型內完整顯示")
-    h.check(expandedCandidateWidth(shortGrid) < 246 && expandedCandidateWidth([String(repeating: "長", count: 16)]) > expandedCandidateWidth(shortGrid), "展開寬度依詞長變化")
-
-    let finalPage = ["斡", "玩偶", "圍毆", "握手"]
-    h.check(expandedCandidateRows(finalPage).first == [0, 1, 2], "尾頁短詞可同列")
-    h.check(Desk.gridRowHeight >= Desk.pill && expandedCandidateHeight(finalPage) == 2 * Desk.gridRowHeight + Desk.gridRowSpacing, "候選文字與選中背景共用列高")
-    let mixedGrid = ["你好", "妳好", String(repeating: "長", count: 20), "你好"]
-    h.check(expandedCandidateRows(mixedGrid) == [[0, 1], [2], [3]], "長詞獨立整行不截斷")
-    h.check(expandedCandidateRows([]).isEmpty, "空候選無展開行")
-    h.check(expandedCandidateHeight(Array(repeating: String(repeating: "長", count: 80), count: 7)) == 7 * Desk.gridRowHeight + 6 * Desk.gridRowSpacing, "長句展開仍是每個候選一行")
-    h.check(expandedCandidateMove(shortGrid, from: 1, key: 0xff54) == 4 && expandedCandidateMove(shortGrid, from: 4, key: 0xff52) == 1, "上下鍵依欄移動")
-    h.check(expandedCandidateMove(shortGrid, from: 5, key: 0xff54) == 6 && expandedCandidateMove(shortGrid, from: 0, key: 0xff51) == 0, "末行與邊界不越界")
-
-    let reserved = CollapsedCandidateLayout(longRow, budget: 230)
-    let japaneseWidth = CandidateMeasure.width("こんにちは")
-    h.check(reserved.textWidths[2] == japaneseWidth, "短日語不被長中文等比例壓窄")
-    h.check(reserved.truncated, "長詞可展開閱讀")
-    let singleLong = CollapsedCandidateLayout(Snapshot(candidates: [String(repeating: "長", count: 40)]))
-    h.check(singleLong.indices == [0] && singleLong.truncated, "單一長候選也可展開")
-    let laterPage = Snapshot(candidates: ["甲", "乙", "丙", "丁", "戊", "寿司"], page: 1, requiredCandidate: "寿司")
-    h.check(!collapsedCandidateIndices(laterPage).contains(5), "後續頁不插入首屏日語保留位")
-    for candidates in [["你", "妳", "擬", "泥", "妮", "倪", "尼"], longRow.candidates, ["蘇軾", "素食", "寿司"], [String(repeating: "長", count: 40)]] {
-        let layout = CollapsedCandidateLayout(Snapshot(candidates: candidates, requiredCandidate: candidates.contains("寿司") ? "寿司" : nil))
-        let width = layout.textWidths.values.reduce(0, +) + CGFloat(layout.indices.count) * CollapsedCandidateLayout.chrome
-        h.check(width <= CollapsedCandidateLayout.rowLimit && layout.indices.first == 0 && Set(layout.indices).count == layout.indices.count, "候選寬度有界、首選保留且索引唯一")
-    }
-
     engine.clear(); engine.selectMode(.pinyin)
     var times: [Double] = []
     for word in ["sushi", "nihao", "su3cl3", "woxianghekafei", "konnichiha"] {

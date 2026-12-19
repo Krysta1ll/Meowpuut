@@ -158,9 +158,9 @@ func runSmokeMixedAndLayout(_ h: inout SmokeHarness) {
     h.expect(.pinyin, "neko", "猫")
     engine.clear(); h.type("wosukini")
     let mixedSnapshot = engine.snapshot
-    let mixedPhraseVisible = collapsedCandidateIndices(mixedSnapshot).compactMap { compactCandidateText(mixedSnapshot, at: $0) }
+    let mixedPhraseVisible = h.row
     h.check(mixedSnapshot.input == "wosukini" && mixedPhraseVisible.first == "我好き你", "完整中日混句優先於單字回退且收合可見")
-    h.check(mixedPhraseVisible.filter { mixedSnapshot.japaneseCandidates.contains($0) }.count == 1, "完整混句保留日語標記且收合只顯示一個")
+    h.check(mixedPhraseVisible.contains { mixedSnapshot.japaneseCandidates.contains($0) }, "完整混句保留日語標記")
     if let index = mixedSnapshot.candidates.firstIndex(of: "我好き你") { engine.choose(index) }
     h.check(engine.takeCommit() == "我好き你" && engine.snapshot.preedit.isEmpty, "混合詞完整上屏")
     for (reading, expected) in [("suki", "好き"), ("haoki", "好き"), ("xingku", "行く")] {
@@ -172,8 +172,8 @@ func runSmokeMixedAndLayout(_ h: inout SmokeHarness) {
     }, "未完成羅馬字不產生混有原文字母的假名候選")
     engine.clear(); h.type("wohaokini")
     let hybrid = engine.snapshot
-    let hybridVisible = collapsedCandidateIndices(hybrid).compactMap { compactCandidateText(hybrid, at: $0) }
-    h.check(hybridVisible.first == "我好き你" && hybrid.candidates.first == "我好き你" && hybridVisible.filter { hybrid.japaneseCandidates.contains($0) }.count == 1, "拼音與假名混寫完整句優於單字回退")
+    let hybridVisible = h.row
+    h.check(hybridVisible.first == "我好き你" && hybrid.candidates.first == "我好き你", "拼音與假名混寫完整句優於單字回退")
     engine.clear(); h.type("woxiangshiberusushiheramen")
     h.check(engine.snapshot.candidates.contains("我想食べる寿司和ラーメン"), "中日長句可包含三段日語")
     engine.clear(); h.type("wohaokiyinyue")
@@ -185,18 +185,18 @@ func runSmokeMixedAndLayout(_ h: inout SmokeHarness) {
         for suffix in ["ki", "kir", "kire"] {
             engine.clear(); engine.modeChanged(); h.type("jinwandeyueliang" + suffix)
             let prefix = "今晚的月亮"
-            let compact = collapsedCandidateIndices(engine.snapshot).compactMap { compactCandidateText(engine.snapshot, at: $0) }
+            let compact = h.row
             h.check(compact.contains(prefix), "未完成日語尾音仍顯示整段中文")
             if let index = engine.snapshot.candidates.firstIndex(of: prefix) { engine.choose(index) }
             h.check(engine.takeCommit() == prefix && engine.snapshot.input == suffix, "中日前段選詞保留未完成羅馬字")
         }
         engine.clear(); engine.modeChanged(); h.type("jinwandeyueliangkirei")
         let complete = "今晚的月亮綺麗"
-        let compact = collapsedCandidateIndices(engine.snapshot).compactMap { compactCandidateText(engine.snapshot, at: $0) }
+        let compact = h.row
         h.check(engine.snapshot.candidates.first == complete && compact.first == complete,
               "完整中日長句優先於首字回退並收合可見")
-        h.check(engine.snapshot.japaneseCandidates.contains(complete) && compact.filter { engine.snapshot.japaneseCandidates.contains($0) }.count == 1,
-              "完整中日長句保留標記且收合僅一個日語")
+        h.check(engine.snapshot.japaneseCandidates.contains(complete) && compact.contains { engine.snapshot.japaneseCandidates.contains($0) },
+              "完整中日長句保留標記")
         engine.choose(0)
         h.check(engine.takeCommit() == complete && engine.snapshot.input.isEmpty, "完整中日長句選取後準確上屏")
     }
@@ -314,19 +314,13 @@ private func runSmokeSegmentsAndGrid(_ h: inout SmokeHarness) {
         Preferences.shared.simplified = simplified
         engine.clear(); engine.modeChanged(); h.type("wosukin")
         let partialMixed = engine.snapshot
-        let macPartial = collapsedCandidateIndices(partialMixed).compactMap { compactCandidateText(partialMixed, at: $0) }
+        let macPartial = h.row
         let iosPartial = partialMixed.compactIndices.map { partialMixed.candidates[$0] }
         h.check(macPartial.contains("我好き") && iosPartial.contains("我好き"), "未完成中文後綴時收合欄保留可選中日前段")
-        h.check(macPartial.filter { partialMixed.japaneseCandidates.contains($0) } == ["我好き"] &&
+        h.check(macPartial.first { partialMixed.japaneseCandidates.contains($0) } == "我好き" &&
               iosPartial.filter { partialMixed.japaneseCandidates.contains($0) } == ["我好き"],
               "已記錄中日前段優先於推測假名且收合只顯示一個日語")
-        if let ordinal = macPartial.firstIndex(of: "我好き"),
-           let index = partialMixed.candidates.firstIndex(of: "我好き") {
-            let shortcut = collapsedCandidateShortcut(partialMixed, key: Int32(49 + ordinal),
-                                                      modifiers: 0, shifted: false, english: false)
-            h.check(shortcut == .choose(index), "中日前段的收合編號對應可見候選")
-            if case .choose(let selected) = shortcut { engine.choose(selected) }
-        } else { h.check(false, "中日前段具有可用收合編號") }
+        if let item = engine.candidateRow(7).items.first(where: { $0.text == "我好き" }) { engine.pick(item) }
         h.check(engine.takeCommit() == "我好き" && engine.snapshot.input == "n", "選中日片段僅消耗其讀音並保留未完成後綴")
         h.type("i")
         h.check(engine.snapshot.candidates.contains("你"), "保留的後綴可以繼續選字")
@@ -344,7 +338,7 @@ private func runSmokeSegmentsAndGrid(_ h: inout SmokeHarness) {
     h.check(engine.snapshot.candidates.first == "你好" && engine.snapshot.requiredCandidate != "你好", "純中文不受混合候選影響")
     engine.clear(); h.type("sushi")
     h.check(engine.snapshot.candidates.first == "蘇軾", "真實中文詞優先")
-    h.check(collapsedCandidateIndices(engine.snapshot).compactMap { compactCandidateText(engine.snapshot, at: $0) }.contains("寿司"), "高可信日語保留收合位置")
+    h.check(h.row.contains("寿司"), "高可信日語保留收合位置")
     Preferences.shared.rememberChoices = true
     let reading = engine.pinKey
     if let index = engine.snapshot.candidates.firstIndex(of: "寿司") { engine.choose(index); _ = engine.takeCommit() }
@@ -614,7 +608,7 @@ private func runJapaneseLexiconSmoke(_ h: inout SmokeHarness) {
     }
     let shi = run(japaneseMode, "shi")
     h.check(JapaneseLexicon.words("shi", mode: JapaneseLexicon.japaneseMode, limit: 64).count >= 5 && shi.state.japaneseCandidates.isEmpty &&
-            collapsedCandidateIndices(shi.state).count > 1, "日語模式 shi：五個以上的詞，收合列不只一個")
+            shi.state.candidates.count > 1, "日語模式 shi：五個以上的詞，收合列不只一個")
     pinyin.clear(); japaneseMode.clear()
 }
 

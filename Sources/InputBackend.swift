@@ -46,6 +46,8 @@ protocol InputBackend: AnyObject {
     func compactJapanese() -> IndexedCandidate?
     func predict(context: String, limit: Int) -> [String]
     var inputText: String? { get }
+    /// The core's session for the Chinese reading, for the candidate window's tones.
+    var session: OpaquePointer? { get }
 }
 extension InputBackend {
     func priorityGroup(_ index: Int) -> Int { 0 }
@@ -53,6 +55,7 @@ extension InputBackend {
     func predict(context: String, limit: Int) -> [String] { [] }
     /// The uncommitted input as written (ㄋㄧˇㄏㄠˇ for Zhuyin), when known.
     var inputText: String? { nil }
+    var session: OpaquePointer? { nil }
 }
 
 /// A read-only mapping of a whole file, unmapped on deinit. The lexicon's
@@ -159,7 +162,8 @@ final class NativeBackend: InputBackend {
             zhuyinLexicon = nil
         }
     }
-    private let session: OpaquePointer
+    private let handle: OpaquePointer
+    var session: OpaquePointer? { handle }
     private let mode: InputMode
     private var punctuation = ""
     private var simplified = Preferences.shared.simplified
@@ -174,14 +178,14 @@ final class NativeBackend: InputBackend {
         self.mixJapanese = mixJapanese
         Self.releaseInactiveLexicons(keeping: mode)
         guard let handle = Self.makeSession(for: mode) else { throw CocoaError(.fileReadCorruptFile) }
-        session = handle
+        self.handle = handle
         if mixJapanese, mode == .pinyin || mode == .nineKey, let japanese = JapaneseLexicon.shared {
             _ = mpn_session_add_japanese_mixed(handle, japanese)
         }
         syncLearnedWords()
     }
 
-    deinit { mpn_session_destroy(session) }
+    deinit { mpn_session_destroy(handle) }
 
     /// Teaches the session the words the person settled on (曉雯 for xiaowen), so they lead inside longer
     /// inputs too. Relearned only when choice memory, its switch or the script changed, not on every key.
@@ -190,19 +194,19 @@ final class NativeBackend: InputBackend {
         let now = (revision: ChoiceMemory.shared.revision, enabled: Preferences.shared.rememberChoices, simplified: simplified)
         if let learnedFrom, learnedFrom == now { return }
         learnedFrom = now
-        mpn_clear_learned_words(session)
+        mpn_clear_learned_words(handle)
         let scheme = (mode == .pinyin ? "py:" : "") + (simplified ? "s:" : "t:")
         for word in ChoiceMemory.shared.learnedWords(scheme: scheme) {
-            _ = mpn_learn_word(session, word.reading, word.text, UInt32(word.uses))
+            _ = mpn_learn_word(handle, word.reading, word.text, UInt32(word.uses))
         }
     }
     func snapshot() -> Snapshot {
-        let page = mpn_page(session)
+        let page = mpn_page(handle)
         let size = 7
-        let count = mpn_candidate_count(session)
+        let count = mpn_candidate_count(handle)
         let start = page * size
         let end = min(count, start + size)
-        let input = String(cString: mpn_input(session))
+        let input = String(cString: mpn_input(handle))
         let bytes = Array(input.utf8)
         let visible = (start..<end).map { candidate($0, bytes: bytes) }
         var japanese: [String] = []
@@ -210,30 +214,30 @@ final class NativeBackend: InputBackend {
         if mode == .nineKey {
             var info = MPNCandidateInfo()
             for index in 0..<count {
-                guard mpn_candidate_info(session, index, &info, MemoryLayout<MPNCandidateInfo>.size) != 0,
+                guard mpn_candidate_info(handle, index, &info, MemoryLayout<MPNCandidateInfo>.size) != 0,
                       info.consumed_bytes == UInt64(bytes.count) else { continue }
-                let text = String(cString: mpn_candidate(session, index))
+                let text = String(cString: mpn_candidate(handle, index))
                 if info.kind == MPN_CANDIDATE_JAPANESE.rawValue { japanese.append(text) }
                 else { weights[text] = Int((info.score * 700).rounded()) }
             }
         }
-        let committed = String(cString: mpn_committed(session)) + punctuation
+        let committed = String(cString: mpn_committed(handle)) + punctuation
         punctuation = ""
-        mpn_clear_commit(session)
-        return Snapshot(preedit: String(cString: mpn_preedit(session)), commit: committed,
+        mpn_clear_commit(handle)
+        return Snapshot(preedit: String(cString: mpn_preedit(handle)), commit: committed,
                         candidates: visible.map(\.text), candidateDetails: visible, page: page, lastPage: end == count,
                         input: input, pageSize: size, candidateWeights: weights, japaneseCandidates: japanese,
                         preferredCompleteMixed: visible.first.flatMap { $0.source == 1 ? $0.text : nil })
     }
     func candidates(limit: Int) -> [IndexedCandidate] {
-        let bytes = Array(String(cString: mpn_input(session)).utf8)
-        return (0..<min(max(0, limit), mpn_candidate_count(session))).map { candidate($0, bytes: bytes) }
+        let bytes = Array(String(cString: mpn_input(handle)).utf8)
+        return (0..<min(max(0, limit), mpn_candidate_count(handle))).map { candidate($0, bytes: bytes) }
     }
     private func candidate(_ index: Int, bytes: [UInt8]) -> IndexedCandidate {
-        let text = String(cString: mpn_candidate(session, index))
+        let text = String(cString: mpn_candidate(handle, index))
         var info = MPNCandidateInfo()
         var metadata: CandidateMetadata?
-        if mpn_candidate_info(session, index, &info, MemoryLayout<MPNCandidateInfo>.size) != 0,
+        if mpn_candidate_info(handle, index, &info, MemoryLayout<MPNCandidateInfo>.size) != 0,
            bytes.allSatisfy({ $0 < 128 }),
            let consumed = Int(exactly: info.consumed_bytes),
            let offset = Int(exactly: info.remaining_offset_bytes),
@@ -247,60 +251,60 @@ final class NativeBackend: InputBackend {
     }
     func consumedInputBytes(_ index: Int) -> Int {
         guard index >= 0 else { return 0 }
-        return mpn_candidate_consumed(session, index)
+        return mpn_candidate_consumed(handle, index)
     }
     func setSimplified(_ simplified: Bool) {
         self.simplified = simplified
-        mpn_set_simplified(session, simplified ? 1 : 0)
+        mpn_set_simplified(handle, simplified ? 1 : 0)
     }
-    var segmentContext: String { String(cString: mpn_segment_context(session)) }
-    var currentInput: String { String(cString: mpn_input(session)) }
-    var inputText: String? { String(cString: mpn_input_text(session)) }
+    var segmentContext: String { String(cString: mpn_segment_context(handle)) }
+    var currentInput: String { String(cString: mpn_input(handle)) }
+    var inputText: String? { String(cString: mpn_input_text(handle)) }
     func setSegmentContext(_ context: String) {
-        context.withCString { mpn_set_segment_context(session, $0) }
+        context.withCString { mpn_set_segment_context(handle, $0) }
     }
     func mixedPinyin(_ reading: String, simplified: Bool) -> String? {
         guard mixJapanese, mode == .pinyin else { return nil }
-        let result = reading.withCString { String(cString: mpn_mixed_pinyin(session, $0, simplified ? 1 : 0)) }
+        let result = reading.withCString { String(cString: mpn_mixed_pinyin(handle, $0, simplified ? 1 : 0)) }
         return result.isEmpty ? nil : result
     }
     func mixedPinyinPrefix(_ reading: String, simplified: Bool) -> (text: String, consumed: Int)? {
         guard mixJapanese, mode == .pinyin else { return nil }
         var consumed = 0
-        let result = reading.withCString { String(cString: mpn_mixed_pinyin_prefix(session, $0, simplified ? 1 : 0, &consumed)) }
+        let result = reading.withCString { String(cString: mpn_mixed_pinyin_prefix(handle, $0, simplified ? 1 : 0, &consumed)) }
         return result.isEmpty || consumed == 0 ? nil : (result, consumed)
     }
     func key(_ key: Int32, modifiers: Int32) -> Bool {
         syncLearnedWords()
         if mode == .pinyin, key == 44 || key == 46 || key == 59 {
-            mpn_commit(session)
+            mpn_commit(handle)
             punctuation = key == 44 ? "，" : key == 46 ? "。" : "；"
             return true
         }
         let normalized = mode == .pinyin && (65...90).contains(key) ? key + 32 : key
-        return mpn_key(session, normalized) != 0
+        return mpn_key(handle, normalized) != 0
     }
-    func clear() { punctuation = ""; mpn_clear(session) }
-    func commit() { mpn_commit(session) }
-    func choose(_ index: Int) -> Bool { mpn_choose(session, index) != 0 }
+    func clear() { punctuation = ""; mpn_clear(handle) }
+    func commit() { mpn_commit(handle) }
+    func choose(_ index: Int) -> Bool { mpn_choose(handle, index) != 0 }
     func predict(context: String, limit: Int) -> [String] {
         guard !context.isEmpty, limit > 0 else { return [] }
-        let count = context.withCString { mpn_predict(session, $0, limit) }
+        let count = context.withCString { mpn_predict(handle, $0, limit) }
         guard count > 0 else { return [] }
         return (0..<count).compactMap { index in
-            let text = String(cString: mpn_prediction(session, index))
+            let text = String(cString: mpn_prediction(handle, index))
             return text.isEmpty ? nil : text
         }
     }
     func exactDictionary(input: String, simplified: Bool, limit: Int = 256) -> [String: Int] {
         guard !input.isEmpty, limit > 0 else { return [:] }
-        let count = input.withCString { mpn_lookup_exact(session, $0, simplified ? 1 : 0, limit) }
+        let count = input.withCString { mpn_lookup_exact(handle, $0, simplified ? 1 : 0, limit) }
         guard count > 0 else { return [:] }
         var result: [String: Int] = Dictionary(minimumCapacity: count)
         for index in 0..<count {
-            let text = String(cString: mpn_exact_text(session, index))
+            let text = String(cString: mpn_exact_text(handle, index))
             if !text.isEmpty {
-                let weight = Int(mpn_exact_weight(session, index))
+                let weight = Int(mpn_exact_weight(handle, index))
                 result[text] = max(result[text] ?? 0, weight)
             }
         }
