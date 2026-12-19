@@ -64,6 +64,15 @@ public:
         c.ovals = std::move(ovals);
         c.transform = transform;
     }
+    void pushClipRect(const RectF &rect) { add(DrawCommand::Kind::PushClipRect).rect = rect; }
+    void pushFade(float opacity, float dx, float dy) {
+        auto &c = add(DrawCommand::Kind::PushFade);
+        c.opacity = opacity;
+        c.transform.e = dx;
+        c.transform.f = dy;
+    }
+    void popFade() { add(DrawCommand::Kind::PopFade); }
+    void picture(const RectF &rect) { add(DrawCommand::Kind::Picture).rect = rect; }
     void popClip() { add(DrawCommand::Kind::PopClip); }
     void line(std::vector<PointF> points, float width, Paint paint) {
         if (points.size() < 2) return;
@@ -93,15 +102,15 @@ public:
         c.opacity = tint.a > 0 ? tint.a : 1;
         c.blur = blur;
     }
-    void text(const std::string &s, float x, float baseline, float size, bool medium, Color color,
+    // `middle`: where the middle of a Chinese character (or of a digit) goes.
+    void text(const std::string &s, float x, float middle, const TextFace &face, Color color, bool digits = false,
               TextAlign align = TextAlign::Leading) {
         if (s.empty()) return;
         auto &c = add(DrawCommand::Kind::Text);
         c.text = s;
         c.x = x;
-        c.baseline = baseline;
-        c.size = size;
-        c.medium = medium;
+        c.baseline = middle + face.size * (face.pixel ? kPixelCenterToBaseline : digits ? kDigitCenterToBaseline : kIdeographCenterToBaseline);
+        c.face = face;
         c.paint = solid(color);
         c.align = align;
     }
@@ -113,6 +122,14 @@ private:
         return scene.commands.back();
     }
 };
+
+void paper(Builder &b, const RectF &ground, const Theme &t) {
+    const std::size_t outer = b.outline(steppedOutline(ground));
+    if (t.shadow.a > 0) b.shadow(outer, t.shadow, t.shadowBlur / 2, t.shadowOffsetY);
+    if (t.keyShadow.a > 0) b.shadow(outer, t.keyShadow, t.keyShadowBlur / 2, t.keyShadowOffsetY);
+    b.fill(outer, solid(t.edge));
+    b.fill(b.outline(steppedOutline(ground.inset(t.border, t.border))), solid(t.glassTop));
+}
 
 void glass(Builder &b, const CandidateLayout &L, const Theme &t) {
     const RectF box = L.glass.bounds;
@@ -135,7 +152,7 @@ void glass(Builder &b, const CandidateLayout &L, const Theme &t) {
         // neighbours peak. Nothing under this body shows through it, so the
         // light is drawn on top.
         const float step = box.width / static_cast<float>(t.causticCount + 1);
-        const float reach = L.metrics.barHeight / 2 - t.rimWidth, floorY = L.glass.body.bottom() - t.rimWidth;
+        const float reach = L.barHeight / 2 - t.rimWidth, floorY = L.glass.body.bottom() - t.rimWidth;
         for (int i = 0; i < t.causticCount; ++i) {
             const float cx = box.x + step * static_cast<float>(i + 1);
             b.ellipse({cx - step, floorY - reach, 2 * step, 2 * reach},
@@ -259,73 +276,91 @@ void paw(Builder &b, const RectF &box, Color color) {
     }
 }
 
+// The selected candidate: 字景's stepped block, or a bead of tinted glass with a shadow in its own
+// colour, light on its upper edge and the light that crossed it gathered inside the lower edge.
+void mark(Builder &b, RectF box, bool onPaper, bool pressed, const Theme &t) {
+    if (onPaper) {
+        b.fill(b.outline(steppedOutline(box)), solid(t.accent));
+        return;
+    }
+    // The label and the hit target keep still while the pill responds to a press.
+    if (pressed) box = box.inset(box.width * 0.025f, box.height * 0.025f);
+    const bool bead = t.pillShadowOpacity > 0;
+    const GlassOutline outline = makeBarOutline(GlassShape::Capsule, box);
+    if (bead) b.shadow(b.outline(outline), t.pillBottom.withAlpha(t.pillShadowOpacity), 3.5f, pressed ? 0.5f : 1.5f);
+    b.roundRect(box, box.height / 2, linear({0, box.y}, {0, box.bottom()}, {{0, t.pillTop}, {1, t.pillBottom}}));
+    if (!bead) return;
+    b.line(outlineRun(outline, OutlineEdge::Top, 0.5f, 0, 1), 0.8f,
+           linear({0, box.y}, {0, box.midY()}, {{0, t.pillHighlight}, {1, t.pillHighlight.withAlpha(0)}}));
+    // A wide faint line under a narrow one stands in for a 1.6 wide stroke blurred by 0.8.
+    const auto glow = [&](float share) {
+        return linear({0, box.midY()}, {0, box.bottom()},
+                      {{0, t.pillGlow.withAlpha(0)}, {1, t.pillGlow.withAlpha(t.pillGlow.a * share)}});
+    };
+    b.line(outlineRun(outline, OutlineEdge::Bottom, 1.6f, 0, 1), 3.2f, glow(0.25f));
+    b.line(outlineRun(outline, OutlineEdge::Bottom, 1.2f, 0, 1), 1.6f, glow(0.4f));
+}
+
+float between(float from, float to, float t) { return from + (to - from) * t; }
+RectF between(const RectF &a, const RectF &b, float t) {
+    return {between(a.x, b.x, t), between(a.y, b.y, t), between(a.width, b.width, t), between(a.height, b.height, t)};
+}
+
 void candidates(Builder &b, const CandidateLayout &L, const CandidateViewModel &model, const Theme &t) {
-    const auto &m = L.metrics;
-    for (const auto &cell : L.cells) {
-        const bool selected = cell.index == model.highlighted;
-        const bool pressed = model.pressed && *model.pressed == cell.index;
-        const bool hovered = !selected && model.hovered && *model.hovered == cell.index;
-        // Keep the label and hit target still while the pill responds to a press.
-        const RectF pill = pressed ? cell.pill.inset(cell.pill.width * 0.025f, cell.pill.height * 0.025f) : cell.pill;
-        const float r = pill.height / 2;
-        if (selected) {
-            // A bead of tinted glass: a shadow in its own colour, light on
-            // its upper edge, and the light that crossed it gathered inside
-            // the lower edge.
-            const bool bead = t.pillShadowOpacity > 0;
-            const GlassOutline outline = makeBarOutline(GlassShape::Capsule, pill);
-            if (bead) b.shadow(b.outline(outline), t.pillBottom.withAlpha(t.pillShadowOpacity), 3.5f, pressed ? 0.5f : 1.5f);
-            b.roundRect(pill, r, linear({0, pill.y}, {0, pill.bottom()}, {{0, t.pillTop}, {1, t.pillBottom}}));
-            if (bead) {
-                b.line(outlineRun(outline, OutlineEdge::Top, 0.5f, 0, 1), 0.8f,
-                       linear({0, pill.y}, {0, pill.midY()},
-                              {{0, t.pillHighlight}, {1, t.pillHighlight.withAlpha(0)}}));
-                // A wide faint line under a narrow one stands in for a 1.6
-                // wide stroke blurred by 0.8.
-                const auto glow = [&](float share) {
-                    return linear({0, pill.midY()}, {0, pill.bottom()},
-                                  {{0, t.pillGlow.withAlpha(0)}, {1, t.pillGlow.withAlpha(t.pillGlow.a * share)}});
-                };
-                b.line(outlineRun(outline, OutlineEdge::Bottom, 1.6f, 0, 1), 3.2f, glow(0.25f));
-                b.line(outlineRun(outline, OutlineEdge::Bottom, 1.2f, 0, 1), 1.6f, glow(0.4f));
-            }
-        } else if (pressed) {
-            b.roundRect(pill, r, solid(t.pressed));
-        } else if (hovered) {
-            b.roundRect(cell.pill, r, solid(t.hover));
+    const CandidateType &type = model.type;
+    for (const ListCell &cell : L.list.cells) {
+        const bool pressed = model.pressed == cell.item;
+        if (cell.selected) {
+            const bool moving = model.motion.change == ListChange::Select && !model.motion.mark.empty();
+            mark(b, moving ? between(model.motion.mark, cell.frame, model.motion.t) : cell.frame, L.paper, pressed, t);
+        } else if (pressed || model.hovered == cell.item) {
+            b.roundRect(cell.frame, L.paper ? 0 : cell.frame.height / 2, solid(pressed ? t.pressed : t.hover));
         }
-        // High contrast keeps system colours at full strength.
-        const Color numberInk = !selected ? t.number : t.highContrast ? t.pillText : t.pillText.withAlpha(0.78f);
-        const Color pawInk = !selected ? t.paw : t.highContrast ? t.pillText : t.pillText.withAlpha(0.85f);
-        b.text(cell.number, cell.numberX, cell.centerY + kDigitCenterToBaseline * m.numberFont, m.numberFont, false,
-               numberInk);
-        b.text(cell.text, cell.textX, cell.centerY + kIdeographCenterToBaseline * m.font, m.font, selected,
-               selected ? t.pillText : t.text);
-        if (cell.japanese) paw(b, cell.paw, pawInk);
+    }
+    for (const ListCell &cell : L.list.cells) {
+        const float middle = cell.frame.midY();
+        // 字景 and high contrast keep their colours at full strength.
+        const bool full = L.paper || t.highContrast;
+        const Color quiet = !cell.selected ? t.number : full ? t.pillText : t.pillText.withAlpha(0.78f);
+        b.text(cell.number, cell.numberX, middle, type.small, quiet, true);
+        b.text(cell.text, cell.textX, middle, cell.selected ? type.strong : type.text, cell.selected ? t.pillText : t.text);
+        if (cell.japanese) paw(b, {cell.pawX, middle - 4, 8, 8}, !cell.selected ? t.paw : full ? t.pillText : t.pillText.withAlpha(0.85f));
     }
 }
 
-void chevron(Builder &b, const RectF &r, bool up, Color color) {
-    const float cx = r.midX(), cy = r.midY(), w = 4.6f, h = 2.4f, dir = up ? -1.0f : 1.0f;
-    b.line({{cx - w, cy - dir * h}, {cx, cy + dir * h}, {cx + w, cy - dir * h}}, 1.7f, solid(color));
-}
-
-// Header (reading and mode) and footer (paging) of the expanded panel.
-void panelChrome(Builder &b, const CandidateLayout &L, const Theme &t) {
-    const auto &m = L.metrics;
-    b.text(L.preedit, L.preeditX, L.headerY + kIdeographCenterToBaseline * m.headerFont, m.headerFont, false,
-           t.secondaryText);
-    b.text(L.modeLabel, L.modeRight, L.headerY + kIdeographCenterToBaseline * 11, 11, false, t.secondaryText,
-           TextAlign::Trailing);
-    const float rule = L.headerY + m.headerHeight / 2 + 1;
-    b.line({{L.preeditX, rule}, {L.glass.bounds.right() - 14, rule}}, 0.6f, solid(t.separator));
-    const float baseline = L.pageLabelCenter.y + kIdeographCenterToBaseline * 12;
-    b.text("\xE2\x80\xB9 \xE4\xB8\x8A\xE4\xB8\x80\xE9\xA0\x81", L.prevPage.midX(), baseline, 12, true,   // ‹ 上一頁
-           L.canPrev ? t.text : t.disabledText, TextAlign::Center);
-    b.text(L.pageLabel, L.pageLabelCenter.x, L.pageLabelCenter.y + kDigitCenterToBaseline * 11, 11, true,
-           t.secondaryText, TextAlign::Center);
-    b.text("\xE4\xB8\x8B\xE4\xB8\x80\xE9\xA0\x81 \xE2\x80\xBA", L.nextPage.midX(), baseline, 12, true,   // 下一頁 ›
-           L.canNext ? t.text : t.disabledText, TextAlign::Center);
+// The tabs, the count, the arrow and the scroll bar: what stays where it is while the candidates move.
+void bar(Builder &b, const CandidateLayout &L, const CandidateViewModel &model, const Theme &t) {
+    static const char *const names[2][4] = {
+        {"\xE5\x85\xA8\xE9\x83\xA8", "\xE5\x96\xAE\xE5\xAD\x97", "\xE8\xA9\x9E\xE7\xB5\x84", "\xE8\xA1\xA8\xE6\x83\x85"},  // 全部 單字 詞組 表情
+        {"\xE5\x85\xA8\xE9\x83\xA8", "\xE5\x8D\x95\xE5\xAD\x97", "\xE8\xAF\x8D\xE7\xBB\x84", "\xE8\xA1\xA8\xE6\x83\x85"}}; // 全部 单字 词组 表情
+    // The four tone marks; in type they are too small to read.
+    static const std::vector<PointF> tones[4] = {{{2, 5}, {10, 5}}, {{3, 8}, {9, 3}}, {{2, 3}, {6, 8}, {10, 3}}, {{3, 3}, {9, 8}}};
+    const ListLayout &list = L.list;
+    const TextFace &small = model.type.small;
+    for (const ListTab &tab : list.tabs) {
+        const RectF &f = tab.frame;
+        const Color color = tab.active ? t.text : t.secondaryText;
+        if (tab.kind < 4) {
+            b.text(names[model.simplified][tab.kind], f.x + 8, f.midY(), small, color);
+        } else if (tab.tone >= 1 && tab.tone <= 4) {
+            std::vector<PointF> points = tones[tab.tone - 1];
+            for (PointF &p : points) p = {p.x + f.x + 6, p.y + f.midY() - 6};
+            b.line(std::move(points), 1.5f, solid(color));
+            if (tab.tone == 1) b.roundRect({f.x - 7, f.midY() - 6, 1, 12}, 0, solid(t.separator));
+        }
+        if (tab.active) b.roundRect({f.x, f.bottom() - 2, f.width, 2}, 0, solid(t.accent));
+    }
+    if (list.open)
+        b.text(std::to_string(list.total), list.totalRight, list.arrow ? list.arrow->midY() : L.ground.y + 14, small,
+               t.secondaryText, true, TextAlign::Trailing);
+    if (list.arrow) {
+        const float cx = list.arrow->midX(), cy = list.arrow->midY(), d = list.open ? -2.0f : 2.0f;
+        b.line({{cx - 4, cy - d}, {cx, cy + d}, {cx + 4, cy - d}}, 1.7f, solid(t.chevron));
+    }
+    if (list.track) {
+        b.roundRect({list.track->x + 1, list.track->y, 1, list.track->height}, 0, solid(t.separator));
+        b.roundRect(list.thumb, 0, solid(t.secondaryText));
+    }
 }
 
 } // namespace
@@ -334,15 +369,60 @@ Scene buildScene(const CandidateLayout &L, const CandidateViewModel &model, cons
     Builder b;
     b.scene.size = L.size;
     b.scene.dressed = L.dressed;
-
-    glass(b, L, t);
-    // A festival's ornaments at the right end, over the glass and under the cats.
-    if (L.decorations && L.ornament) b.image(Sprite::Ornament, *L.ornament, Affine{});
-    // The cats are in front of the glass and under the candidates; no paw reaches the candidates.
-    cats(b, L, model, t);
+    const Motion &m = model.motion;
+    // 字景's paper unrolls from the row it was; the glass stays whole and only its words come in.
+    const bool unroll = L.paper && m.change == ListChange::Open && m.t < 1;
+    if (unroll) {
+        const float hidden = std::max(0.0f, L.ground.height - m.height) * (1 - m.t);
+        b.pushClipRect({0, m.above ? hidden : 0, L.size.width, L.size.height - hidden});
+    }
+    if (L.paper) {
+        paper(b, L.ground, t);
+        if (L.picture) {
+            // Its first line is the rule between the words and the place.
+            const RectF &p = *L.picture;
+            b.roundRect(L.pictureBeside ? RectF{p.x, p.y, 1, p.height} : RectF{p.x, p.y, p.width, 1}, 0, solid(t.separator));
+            b.picture(L.pictureBeside ? RectF{p.x + 1, p.y, p.width - 1, p.height} : RectF{p.x, p.y + 1, p.width, p.height - 1});
+        }
+    } else {
+        glass(b, L, t);
+        // A festival's ornaments at the right end, over the glass and under the cats.
+        if (L.decorations && L.ornament) b.image(Sprite::Ornament, *L.ornament, Affine{});
+        // The cats are in front of the glass and under the candidates; no paw reaches the candidates.
+        cats(b, L, model, t);
+    }
+    float opacity = 1, dx = 0, dy = 0;
+    switch (m.change) {
+    case ListChange::Open: opacity = L.paper ? 1 : between(0.2f, 1, m.t); break;
+    case ListChange::Close: opacity = between(0.3f, 1, m.t); break;
+    case ListChange::Sift: opacity = between(0.2f, 1, m.t); dx = between(8, 0, m.t); break;
+    case ListChange::ScrollDown: opacity = between(0.4f, 1, m.t); dy = between(14, 0, m.t); break;
+    case ListChange::ScrollUp: opacity = between(0.4f, 1, m.t); dy = between(-14, 0, m.t); break;
+    default: break;
+    }
+    const bool fade = opacity < 1;
+    if (fade) {
+        b.pushClipRect(L.ground.inset(1, 1));
+        b.pushFade(opacity, dx, dy);
+    }
     candidates(b, L, model, t);
-    if (L.expanded) panelChrome(b, L, t);
-    chevron(b, L.chevron, L.chevronUp, t.chevron);
+    if (fade) {
+        b.popFade();
+        b.popClip();
+    }
+    bar(b, L, model, t);
+    if (unroll) b.popClip();
+    return std::move(b.scene);
+}
+
+Scene buildModeHint(const ModeHint &note, const Theme &t) {
+    Builder b;
+    const GroundMargin m = kPaperMargin;
+    const RectF ground{m.left, m.top, 22 + note.bigWidth + (note.small.empty() ? 0 : note.smallWidth + 7), 32};
+    b.scene.size = {ground.right() + m.right, ground.bottom() + m.bottom};
+    paper(b, ground, t);
+    b.text(note.big, ground.x + 11, ground.midY(), note.bigFace, t.text);
+    b.text(note.small, ground.x + 18 + note.bigWidth, ground.midY(), note.smallFace, t.secondaryText);
     return std::move(b.scene);
 }
 

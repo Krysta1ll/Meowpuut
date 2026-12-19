@@ -22,13 +22,15 @@
 
 | 按鍵 | 作用 |
 | --- | --- |
-| 數字（拼音 `1`–`8`；注音 Shift + `1`–`7`） | 選這一頁的候選 |
+| 數字（拼音 `1`–`9`；注音 Shift + `1`–`9`） | 選收合列上同編號的候選；面板展開時選反白那一列的第幾個 |
 | 空白鍵 | 拼音：選反白的候選。注音：第一聲；已經打了聲調時選反白的候選，並送出整段 |
 | Enter | 選反白的候選；沒有候選時送出讀音原文 |
 | Shift + Enter | 送出打的字母原文；注音送出注音符號（ㄋㄧˇㄏㄠˇ） |
-| ← →、Tab、Shift + Tab | 移動反白 |
-| ↓ ／ ↑ | 展開／收起候選面板（展開時 ↓ 移動反白） |
-| Page Up ／ Page Down | 翻頁 |
+| ← → | 移動反白；收合列到最後一個再按 → 就展開 |
+| ↓ ／ ↑ | ↓ 展開面板，展開後上下移動；在第一列按 ↑ 收起 |
+| Tab ／ Shift + Tab | 收合時展開；展開時換分類（全部、單字、詞組、表情） |
+| Page Up ／ Page Down | 展開時一次捲五列；收合時 Page Down 展開 |
+| `]` ／ `[` | `]` 展開，展開後 `[` `]` 上下移一列 |
 | Esc | 面板展開時收起；否則取消這段讀音 |
 | 標點 | 拼音的 `, . ; / \ [ ]`、注音的 Shift + `, . / ; 1 9 0 [ ] \` 打出全形標點；組字中先送出反白的候選 |
 | 其他字元 | 組字中先送出反白的候選，再打出這個字元 |
@@ -36,9 +38,11 @@
 | 單按 Shift | 中文、英文切換（macOS 的注音是 Shift + 空白鍵）。Shift 按住時按了別的鍵、點了滑鼠，或按超過一秒，都不算 |
 | Caps Lock | 開著時不開始組字，直接打大寫 |
 
-滑鼠：點候選選取，滾輪翻頁，右端箭頭展開成格狀面板，連點莫莫五下切換繁體、簡體。
+滑鼠：點候選選取，滾輪在展開的面板裡捲動，右端箭頭展開或收起，點分類和四聲篩選。玻璃造型連點莫莫五下切換繁體、簡體。
 
-工作列的輸入指示顯示「中」或「英」，點一下切換；右鍵選單可選繁體或簡體，候選字級有小、標準、大三檔。字級會保存在本機，其他程式下次顯示候選窗時套用。繁簡存在 `HKCU\Software\Meowpuut` 的 `Simplified`（右鍵選單裡還有「中日混打」開關，見「會話層」），每個程式開始新的一段讀音時讀一次，所以在一個程式切換，其他程式的下一段也會跟著換。候選窗的造型 `CandidateSkin`（DWORD，0＝玻璃、預設，1＝字景）也在 `HKCU\Software\Meowpuut`，由陪伴 App 寫入，見「字景」一節。玻璃的造型、色系和色調在 Windows 上還沒有設定的地方，固定是膠囊、玫瑰、跟隨系統的淺深色；節日裝扮照日曆自動換（規則同其他平台，見 `UI/Festival.h`）。
+換中英時，游標旁顯示「中」或「英」一秒。
+
+工作列的輸入指示顯示「中」或「英」，點一下切換；右鍵選單可選繁體或簡體，候選字級有小、標準、大三檔。字級會保存在本機，其他程式下次顯示候選窗時套用。繁簡存在 `HKCU\Software\Meowpuut` 的 `Simplified`（右鍵選單裡還有「中日混打」開關，見「會話層」），每個程式開始新的一段讀音時讀一次，所以在一個程式切換，其他程式的下一段也會跟著換。候選窗的設定也在 `HKCU\Software\Meowpuut`，每段新的讀音開始時讀，清單見 [docs/SETTINGS.md](../docs/SETTINGS.md)；沒設過時是字景。玻璃的造型、色系和色調在 Windows 上還沒有設定的地方，固定是膠囊、玫瑰、跟隨系統的淺深色；節日裝扮照日曆自動換（規則同其他平台，見 `UI/Festival.h`）。
 
 讀音是 TSF 組字，也就是文件裡有底線的文字，候選窗在它下方。焦點換到別的欄位時，讀音留在原來的欄位，回去再打字會接著用；程式自己結束組字（例如點到別處）時，讀音照原樣留在文件裡。切換鍵盤、切到英文、拼音注音互換時，先送出反白的候選。
 
@@ -65,11 +69,11 @@
 
 每個輸入上下文應獨立持有一個 `meowpuut::Session`，並只在所屬執行緒使用。字典以 `std::filesystem::path` 讀取；Windows 呼叫端可以傳 UTF-16 路徑。文字服務用 `Session(SharedLexicon, bool pinyin)`：`mimo_base.bin` 以檔案映射直接讀取，每個行程只載入一次，所有會話共用，各個程式也共用同一份檔案分頁。快照複製 UTF-8 組字、候選與上屏字串；`takeSnapshot()` 讀取後清除待提交文字，避免重複上屏。`commit()` 送出第一個候選，沒有候選時送出原本的讀音；文字服務用它把整段讀音送完。
 
-`Keyboard.h` 提供鍵盤事件轉換：拼音數字選詞、Shift 加大千聲調鍵輸入拼音聲調，拼音組字時空格保留原文並加入空格；注音的數字留給聲調而 Shift 加數字選詞。翻頁與編輯鍵在組字時交給會話。呼叫端需傳入當次事件的虛擬鍵、鍵盤配置產生的 ASCII 字元及修飾鍵狀態，忽略 key-up 和死鍵，並自行處理單按 Shift 切換中英。文字服務在這層之前先處理空白鍵、Enter、方向鍵和標點（見上面的「打字」）。Ctrl、Alt、Windows 組合鍵保留給系統或應用程式。這個轉換層不會安裝鍵盤攔截器或註冊 TSF。
+`Keyboard.h` 提供鍵盤事件轉換：Shift 加大千聲調鍵輸入拼音聲調，拼音組字時空格保留原文並加入空格；注音的數字留給聲調。選詞、移動、展開這些鍵屬於候選窗：呼叫端先用 `windowKey` 問 `CandidateList`，它不要的鍵才交給會話。呼叫端需傳入當次事件的虛擬鍵、鍵盤配置產生的 ASCII 字元及修飾鍵狀態，忽略 key-up 和死鍵，並自行處理單按 Shift 切換中英。文字服務在這層之前先處理空白鍵、Enter、方向鍵和標點（見上面的「打字」）。Ctrl、Alt、Windows 組合鍵保留給系統或應用程式。這個轉換層不會安裝鍵盤攔截器或註冊 TSF。
 
 中日混打是一個開關，新安裝預設關閉；舊版已安裝的人升級後維持開啟（`Install.ps1` 發現已安裝的版本時，在新版第一次執行前寫入 `MixedJapanese=1`，並把沒存過的 `Simplified` 寫成 0，所以沒動過設定的人也一樣）。Windows 沒有設定 App：開關是 `HKCU\Software\Meowpuut` 的 `MixedJapanese`（DWORD，0 或 1），也在工作列輸入指示的右鍵選單裡（「中日混打」）。文字服務在開始新的一段讀音時讀它，所以改了之後下一段就生效，各程式都一樣；關閉時不向核心註冊日語詞，也就沒有帶貓爪的候選和中日混合的整句。第一次執行時，繁簡依系統語言和地區決定（`InputDefaults.h`，只在沒有存過 `Simplified` 的新安裝使用，只存結果、不存地區）；拼音和注音兩個鍵盤都會裝；`Install.ps1` 對新安裝依同一張表（地區 TW 或帶 TW 的繁體語言先注音，其他先拼音）把預設的那個排在語言的鍵盤清單最前面，之後使用者可以在 Windows 的鍵盤清單自己選。`Install.ps1` 的 `Get-Start` 和 `chooseStart` 要一起改。
 
-拼音會話可在輸入前呼叫 `registerJapaneseWords(path)`，從生成的 mimo 詞庫目錄載入 `native-japanese.tsv`；它是審過的小型日語詞表（`Resources/Lexicon/japanese.tsv` 與 `japanese-reviewed.tsv`），格式為 `讀音|詞|權重`；macOS、iOS 改讀約 46,000 詞的 `mimo_jp.bin`，Windows 尚未改。未呼叫時保持純中文核心行為。混合中文與日語的完整句和前半段透過跨平台 C 核心產生，選取前半段後會保留未轉換的輸入。快照的 `japaneseCandidates` 與候選一一對應：每頁最多一個中日混合候選，排在該頁中文之後；額外候選放下一頁。第一頁可能有七個中文及一個額外的中日候選，拼音可用數字 1–8 選取。候選窗按快照的實際數量顯示，日語候選後面加貓爪記號。
+拼音會話可在輸入前呼叫 `registerJapaneseWords(path)`，從生成的 mimo 詞庫目錄載入 `native-japanese.tsv`；它是審過的小型日語詞表（`Resources/Lexicon/japanese.tsv` 與 `japanese-reviewed.tsv`），格式為 `讀音|詞|權重`；macOS、iOS 改讀約 46,000 詞的 `mimo_jp.bin`，Windows 尚未改。未呼叫時保持純中文核心行為。混合中文與日語的完整句和前半段透過跨平台 C 核心產生，選取前半段後會保留未轉換的輸入。快照一次帶全部候選，收合列的在最前面：第一個中日混合候選放在收合列的最後一格，其餘排在中文之後，展開才看得到。日語候選後面加貓爪記號。
 
 生成詞庫後，可執行 `python3 scripts/export-windows-lexicon.py <生成詞庫目錄> <新的輸出目錄>` 匯出 Windows 使用的三份資料表與 `Licenses` 聲明目錄。發佈 Windows 二進位時須一併附上該目錄；`scripts/package-windows.sh` 從匯出結果取文字服務需要的三個檔案和 `Licenses`。
 
@@ -189,28 +193,21 @@ ctest -C Release --output-on-failure
 
 ## 候選窗
 
-`UI/` 是 Windows 的候選窗，依 [docs/DESIGN.md](../docs/DESIGN.md) 繪製：雙貓玻璃、三種造型（膠囊、波浪、雲朵）、淺色與深色。
+`UI/` 是 Windows 的候選窗，依 [docs/DESIGN.md](../docs/DESIGN.md) 繪製：字景（預設）和雙貓玻璃（膠囊、波浪、雲朵），淺色與深色。哪些候選、每個鍵做什麼、每一格在哪裡，由核心的 `meowpuut-candidates`（C 介面 `mp_cand_*`）決定，和 macOS 相同。
 
-檔案分兩層：
+檔案分三層：
 
-- `Geometry.h`、`GlassShape`、`CandidateLayout`、`Theme`、`Scene`、`Blur`、`Festival`、`SvgSnapshot` 是不含 Windows 標頭的 C++17。`CandidateLayout` 算出每個候選的位置和點擊範圍，`Scene` 把排版和配色轉成一串繪圖指令（填色、描邊、裁切、圖片、文字）。Windows 視窗和 SVG 快照重播同一串指令，所以快照的形狀、位置和顏色與 Windows 相同。字型不同（快照用 PingFang TC，Windows 用微軟正黑體），字寬和省略位置會有出入。
-- `CandidateWindow` 是 Win32 視窗，用 Direct2D 重播 `Scene`，文字用 DirectWrite，貓的 PNG 用 WIC 讀取。
-- `GlyphStrip`（不含 Windows 標頭）是字景條的平台那一半：量字寬、長圖、計時、點擊範圍；`GlyphText` 是它在 Windows 上的 DirectWrite 文字（見下一節）。
+- `CandidateList`（在 `Windows/`）把會話的候選交給核心、把按鍵送進去、讀回排版。每個輸入上下文一個。
+- `Geometry.h`、`GlassShape`、`CandidateLayout`、`Theme`、`Scene`、`Blur`、`Festival`、`SvgSnapshot` 是不含 Windows 標頭的 C++17。`CandidateLayout` 把清單放到底上（字景的紙，或玻璃和貓）並算出點擊範圍，`Scene` 把排版和配色轉成一串繪圖指令（填色、描邊、裁切、圖片、文字）。Windows 視窗和 SVG 快照重播同一串指令，所以快照的形狀、位置和顏色與 Windows 相同。字型不同（快照用 PingFang TC，Windows 用微軟正黑體），字寬和省略位置會有出入。
+- `CandidateWindow` 是 Win32 視窗，用 Direct2D 重播 `Scene`，文字用 DirectWrite，貓的 PNG 用 WIC 讀取；字景的風景由核心算好像素，最後直接寫進 DIB。
+- `PixelType` 載入俐方體。
 
-### 字景（候選窗的另一種造型）
+### 字景
 
-預設的玻璃一個數值都沒改。字景（FINAL §3，衣櫥 No.04）是另一種造型：72 pt 高、從游標下 6 pt 開始的一小條風景。選中的字是太陽在水上的倒影（朱紅階梯角方塊，字從裡面鏤空；夜裡是月），兩隻像素貓走在稜線上，停手 3 秒一隻鳥落在選中的字上；展開（↓）整條往下長。風景、貓、外框、太陽、倒影、箭頭都由 Rust 畫（`meowpuut-glyph` 的 `strip.rs`，C 介面 `mp_glyph_strip_*`，見 `meowpuut.h` 的 Glyph strip 一節）；平台只做候選字。
-
-- **設定**：`HKCU\Software\Meowpuut` 的 `CandidateSkin`（DWORD）：0＝玻璃（預設，沒有這個值時也是）、1＝字景。陪伴 App 寫入；文字服務在每段新的讀音開始時讀一次（和 `CandidateTextSize`、`Simplified` 一樣），所以改了之後下一段就換，各程式都一樣，不必重開。
-- **建置**：Rust 核心用 `--features glyph` 建（`meowpuut-ffi`），C++ 定義 `MEOWPUUT_GLYPH`；`scripts/build-windows-ime.sh` 的 x64、x86、arm64 都這樣。手機的函式庫不開。
-- **候選字**（`UI/GlyphText.cpp`）：DirectWrite 加 GDI 互通的位圖繪製目標（`IDWriteGdiInterop::CreateBitmapRenderTarget`），鋸齒模式（`DWRITE_RENDERING_MODE_ALIASED`），只用 CPU，不建 GPU 裝置。字型是俐方體 11 號（家族 “Meowpuut Pixel A”，`Assets\fonts\pixel_a.ttf`）；它沒有的字用 Fusion Pixel Font（“Meowpuut Pixel B”，`pixel_b.otf`），再沒有的才交給系統退回字型。兩個檔案都是 SIL OFL 1.1（授權文字 `Assets\fonts\OFL-pixel-fonts.txt`，打包時也放進 `Licenses\`），由專用（isolated）的 DirectWrite 工廠的私有字型集合載入，**不安裝到系統**，別的程式看不到。字以 12 × k px 畫在 Rust 給的筆位和基線上，先畫光暈（同一行字在 `halo_color` 以每個 (a, b) × k 偏移，0 < a² + b² ≤ 10），再畫字。
-- **k 與每螢幕縮放**：`k = argmin |12k − 14.5 × 縮放|`（`mp_glyph_strip_k_for`：100% → 1、125–200% → 2、250% → 3）。視窗已經在 per-monitor v2 下建立，`showNear` 每次讀游標所在螢幕的縮放；換到 k 不同的螢幕時整條重畫一次。
-- **每鍵零重畫**（`UI/GlyphStrip.cpp`，不含 Windows 標頭，主機測試和預覽工具也用它）：預先畫一條「長圖」＝每個候選一格 LAND（太陽在那個字後面），選中的那格馬上畫，其餘每 16 ms 補一格。← → Tab 時只把那一格複製進 DIB，疊上 OVER（倒影、箭頭、外框）與 CATS（貓、鳥；Rust 畫，約 0.03–0.17 ms），字用快取的遮罩蓋上，然後 `UpdateLayeredWindow`；不重畫地面、不重新點陣化字。打字（候選變了）、地面走一格（按鍵後 0.6 倍上一鍵間隔，限制在 60–160 ms 後呼叫 `mp_glyph_strip_land`）、換主題或換 k 時長圖作廢重畫。貓和鳥靠 12 Hz 的計時器（`mp_glyph_strip_busy` 為真時），靜止時沒有計時器；視窗隱藏時長圖釋放（上限 40 MB）。
-- **按鍵種類**：`CandidateWindow::update` 比對上一次的模型：讀音變長是字母、變短是刪除、只有反白或頁面變是其他（← → Tab、翻頁）；隱藏後的第一次是字母。
-- **旅程**：旅程的距離＝帳本的已確認字數（`PetLedger::committedGraphemes()`，每段新讀音開始時讀一次，`CandidateWindow::setJourney`）× 8（`UNITS_PER_CHARACTER`，C 介面的 `mp_glyph_strip_set_distance` 吃這個單位）。所以候選窗裡的地方就是 App 此刻的地方。這個行程只看自己的帳本狀態（檔案在第一次使用時讀入，之後每次寫入時合併），別的行程剛打的字下次合併後才看得到。
-- **遊戲與無障礙**：無邊框全螢幕在最前面 → `mp_glyph_strip_set_options(GAME)`，一行、不動，只剩行首兩雙眼睛；UI-less 模式照舊。對比佈景主題（高對比）→ 不用 Rust 的顏色，畫玻璃造型的單行系統色清單（沒有貓、不透明、`WM_SETTINGCHANGE` 時切換）。「透明效果」關閉或「動畫效果」關閉 → `safe=true`（風景只留天空那一條且不動，字在白紙上，選中是墨塊）；動畫關閉另外 `still=true`。缺少 `Assets\fonts` 時退回玻璃。
-- **位置與視窗**：第一個候選的數字對齊游標左緣，條在游標下 6 pt（每 pt 是 k 個像素），下方不夠時翻到游標上方，限制在工作區內。同一個擁有者視窗、`EVENT_OBJECT_IME_SHOW/HIDE/CHANGE`、UI-less 的 UI element 兩種造型都一樣；字景的條整個都能點（候選、右端箭頭展開），沒有懸停底色。
-- **看圖**：`scripts/build-windows-check.sh` 在 macOS 上用 Core Text 代替 DirectWrite、用同一個 `GlyphStripView` 畫出淺色、深色、安全、遊戲、展開、注音、日語（貓爪），k=1 和 k=2，到 `.build/windows-check/glyph-previews/`（`*-page.png` 是放在頁面上的樣子），並印出每鍵的主機耗時。Windows 上的 DirectWrite 路徑只能在真的 Windows 上驗。
+- **字**：候選字用系統字，`CandidateFace` 設 1 時改用像素字；編號、分類和提示固定用俐方體。像素字是俐方體 11 號（“Meowpuut Pixel A”，`Assets\fonts\pixel_a.ttf`），它沒有的字用 Fusion Pixel Font（`pixel_b.otf`），再沒有才交給系統退回字型；字級取 12 個實體像素的整數倍，不做反鋸齒。兩個檔案都是 SIL OFL 1.1，由專用的 DirectWrite 工廠私有載入，**不安裝到系統**。
+- **風景**：右端 84 pt，十二處地方之一，由帳本的已確認字數決定（`PetLedger::committedGraphemes()`，視窗出現時讀一次）。每 83 ms 一格，最後一鍵 3 秒後停住，計時器也停。畫面只看得出在打字、選字、刪除，看不出按了哪些鍵。
+- **收起**：高對比和無邊框全螢幕時沒有風景；關閉系統「動畫效果」時風景不動。高對比用系統顏色，外框 2 px。
+- **看圖**：`scripts/build-windows-check.sh` 在 macOS 上用同一份清單規則和繪圖指令輸出 `.build/windows-check/previews/`。Windows 上的 DirectWrite 和 Direct2D 只能在真的 Windows 上驗。
 
 視窗的行為：
 
@@ -218,11 +215,12 @@ ctest -C Release --output-on-failure
 - 擁有者與焦點（照 Microsoft〈IME requirements〉的 Owned window）：候選窗是最上層的彈出視窗，擁有者是正在打字的視窗（`ITfContextView::GetWnd`，拿不到時用 `GetFocus`，再取它最上層的祖先）。擁有者必須在同一個執行緒；別的執行緒的視窗不當擁有者，因為跨執行緒的擁有關係會把兩個執行緒的輸入佇列綁在一起。擁有關係建立後不能轉移，所以換了擁有者就重建視窗（只重建 HWND，Direct2D 的繪製目標不受影響）；擁有者關閉時候選窗會一起被銷毀，下次顯示時再建。樣式是 `WS_EX_TOPMOST`、`WS_EX_TOOLWINDOW`（沒有工作列按鈕）、`WS_EX_NOACTIVATE`；`WM_MOUSEACTIVATE` 回傳 `MA_NOACTIVATE`，`WM_POINTERACTIVATE` 回傳 `PA_NOACTIVATE`，用滑鼠、觸控或筆點候選，輸入框都不會失去焦點。
 - 出現、消失、移動或改變大小時，用 `NotifyWinEvent` 發出 `EVENT_OBJECT_IME_SHOW`、`EVENT_OBJECT_IME_HIDE`、`EVENT_OBJECT_IME_CHANGE`（〈IME requirements〉的 light dismiss；參數與 Microsoft 的 SampleIME 相同）。
 - 每螢幕 DPI（v2）：視窗在 per-monitor v2 的執行緒 DPI 環境下建立，宿主行程不支援 DPI 時座標仍是實體像素。`showNear` 每次依游標所在螢幕讀取縮放和工作區；`WM_DPICHANGED`、`WM_DISPLAYCHANGE` 和工作列變動時重新擺放。
-- 位置：第一個候選對齊游標左緣，貓耳在游標下方 6 pt；下方不夠時翻到上方。玻璃和貓留在螢幕工作區內，陰影可以超出。展開面板時玻璃和貓不動，面板標題的讀音對齊游標。
-- 候選永遠單行，不換行。寬度由 DirectWrite 實測並快取（最多 768 筆），日語候選的貓爪記號算進寬度。單一候選超過 440 pt 或列寬七成時在中間省略，完整文字在展開面板（長句一行一個，面板最寬 560 pt）。整頁放不下時最長的候選先縮短，每個候選至少留第一個字；省略號不會切開旗幟、組合符號或異體字選擇符。文字 15 pt，候選前有 11 pt 的選詞編號（拼音 `1`–`8`，注音 `⇧1`…）。尺寸依 DESIGN.md §5 的桌面表，Windows 不同的地方列在同一節。
-- 滑鼠：移到候選上有底色，按下時底色縮到 0.95，按下、放開在同一個候選才算選取；滾輪翻頁；右端箭頭展開成格狀面板，面板下方有上一頁、下一頁。陰影部分回傳 `HTTRANSPARENT`，點擊會落到同一執行緒下方的視窗。
+- 位置：第一個候選對齊游標左緣，視窗在游標下方 6 pt；下方不夠時翻到上方。內容留在螢幕工作區內，陰影可以超出。展開時左上角和貓不動。
+- 候選永遠單行，不換行。寬度由 DirectWrite 實測並快取，日語候選的貓爪記號算進寬度。寬度、省略和編號的規則在核心（DESIGN.md §5）。
+- 滑鼠：移到候選上有底色，按下時底色縮到 0.95，按下、放開在同一個候選才算選取。陰影部分回傳 `HTTRANSPARENT`，點擊會落到同一執行緒下方的視窗。
+- 過場：展開 120 ms、收起 80 ms、換分類和捲動 90 ms、移動反白 80 ms。新的狀態立刻生效，動畫進行中照樣收鍵；系統關閉動畫時沒有過場。
 - `update()` 只記下內容，下一輪訊息迴圈重畫一次；緊接著呼叫 `showNear()` 時只畫那一次。
-- 米米莫在玻璃上緣的左端、莫莫在右端探頭，前爪搭在玻璃上（docs/DESIGN.md §1 的「兩端探頭」）。視窗只有一兩個候選、放不下兩隻時，只留莫莫。
+- 玻璃：米米莫在上緣的左端、莫莫在右端探頭，前爪搭在玻璃上（docs/DESIGN.md §1 的「兩端探頭」）。放不下兩隻時，只留莫莫。
 - 分層視窗拿不到背後的畫面，不能即時模糊。所以玻璃本體接近不透明（淺色 98.5%，深色 98%），只有外緣 3 pt 是透明的，背後的文字不會和候選字混在一起。系統關閉透明效果時改為不透明底；高對比時使用系統顏色、隱藏貓、沒有陰影。
 - 淺色／深色預設跟隨「應用程式模式」（`AppsUseLightTheme`），也可固定。系統設定變更（`WM_SETTINGCHANGE`）時自動重畫。
 - 點米米莫他會縮一下搖頭，點莫莫她會歪一下頭（約 0.6 秒，系統關閉動畫時不動）。連點莫莫五下（兩下間隔不超過 1.6 秒）會呼叫 `toggleScript`，由宿主切換繁簡。高對比時沒有貓。計時器只在動作進行中存在，隱藏視窗時停止。
@@ -231,30 +229,36 @@ ctest -C Release --output-on-failure
 用法：
 
 ```cpp
+auto list = std::make_shared<meowpuut::CandidateList>();
+meowpuut::ui::CandidateWindowOptions options;
+meowpuut::ui::loadCandidateSettings(options);
+list->setCount(options.count);
+list->setInput(/*zhuyin*/ false, /*simplified*/ false);
+
 meowpuut::ui::CandidateWindowCallbacks callbacks;
-callbacks.choose = [&](std::size_t index) { session.chooseOnPage(index); /* 更新組字與候選 */ };
-callbacks.page = [&](int direction) { session.key(direction < 0 ? 0xff55 : 0xff56); };
-callbacks.toggleExpanded = [&] { state.expanded = !state.expanded; };
+callbacks.choose = [&](std::size_t item) { session.choose(list->item(item)); /* 更新組字與候選 */ };
+callbacks.changed = [&] { window.update(list); };   // 滑鼠展開、捲動或換了分類
 callbacks.toggleScript = [&] { /* 切換繁簡：session.setSimplified(...)，再更新候選 */ };
-meowpuut::ui::CandidateWindow window(instance, {}, callbacks);
+meowpuut::ui::CandidateWindow window(instance, options, callbacks);
 if (!window.valid()) { /* Direct2D、DirectWrite 或 WIC 無法使用 */ }
 
-auto snapshot = session.takeSnapshot();
-window.update(meowpuut::ui::makeViewModel(snapshot, state, meowpuut::ui::GlassShape::Capsule));
-window.showNear(caretRectInScreenPixels);   // 沒有候選時會自動隱藏
+const auto snapshot = session.takeSnapshot(list->count());
+list->sync(snapshot, session.core(), !snapshot.committed.empty());
+window.update(list);
+window.showNear(caretRectInScreenPixels);   // 沒有候選時呼叫 hide()
 ```
 
 視窗要在有訊息迴圈的執行緒建立、使用和銷毀（文字服務的 UI 執行緒）。`instance` 是擁有視窗類別的模組；最後一個視窗銷毀時類別會取消註冊，DLL 卸載前要先銷毀所有視窗。貓的圖檔預設從模組旁的 `Assets` 資料夾讀取，可用 `assetDirectory` 指定；圖檔由 `scripts/render_cats.py` 產生，不要手改。
 
 ## 遊戲與全螢幕
 
-1. 遊戲自己畫候選（TSF UI-less 模式）：候選同時是一個 TSF UI element（`ITfCandidateListUIElementBehavior`）。出現候選時，文字服務先呼叫 `ITfUIElementMgr::BeginUIElement`；程式回答 `*pbShow = FALSE` 就由它自己畫，喵撲的候選窗不出現，之後候選、反白或頁面一改變就呼叫 `UpdateUIElement`，讀音結束、換欄位或失去焦點時呼叫 `EndUIElement`。程式以 `TF_TMAE_UIELEMENTENABLEDONLY` 啟動 TSF 時（`GetActiveFlags` 有 `TF_TMF_UIELEMENTENABLEDONLY`），喵撲的候選窗一律不出現。清單只有目前這一頁（引擎自己分頁，不提供其他頁的字），所以永遠是一頁、從 0 開始，翻頁時換掉字串；`SetPageIndex` 不支援。程式可用 `SetSelection` 移動反白（同 ← →）、`Finalize` 選反白的候選（同 Enter）、`Abort` 取消這段讀音（同收合時的 Esc）。候選字串只交給載入喵撲的那個程式（TSF 本來就是這樣），不會送到別處。沒有讀音的 UI element（`ITfReadingInformationUIElement`）：喵撲的讀音就是文件裡的組字，沒有另外的讀音視窗。
-2. 無邊框全螢幕：前景視窗沒有標題列、而且蓋滿它所在的螢幕時，候選窗改成「一行」：沒有貓、沒有焦散、不透明、不動，按 ↓ 照樣能展開面板。最大化的一般視窗有標題列，不算。
+1. 遊戲自己畫候選（TSF UI-less 模式）：候選同時是一個 TSF UI element（`ITfCandidateListUIElementBehavior`）。出現候選時，文字服務先呼叫 `ITfUIElementMgr::BeginUIElement`；程式回答 `*pbShow = FALSE` 就由它自己畫，喵撲的候選窗不出現，之後候選或反白一改變就呼叫 `UpdateUIElement`，讀音結束、換欄位或失去焦點時呼叫 `EndUIElement`。程式以 `TF_TMAE_UIELEMENTENABLEDONLY` 啟動 TSF 時（`GetActiveFlags` 有 `TF_TMF_UIELEMENTENABLEDONLY`），喵撲的候選窗一律不出現。清單是收合列（5、7 或 9 個），永遠是一頁、從 0 開始，不能展開；`SetPageIndex` 不支援。程式可用 `SetSelection` 移動反白（同 ← →）、`Finalize` 選反白的候選（同 Enter）、`Abort` 取消這段讀音（同 Esc）。候選字串只交給載入喵撲的那個程式（TSF 本來就是這樣），不會送到別處。沒有讀音的 UI element（`ITfReadingInformationUIElement`）：喵撲的讀音就是文件裡的組字，沒有另外的讀音視窗。
+2. 無邊框全螢幕：前景視窗沒有標題列、而且蓋滿它所在的螢幕時，候選窗只有一行：沒有貓和風景、不透明、不動、不能展開。最大化的一般視窗有標題列，不算。
 3. 獨佔全螢幕：遊戲以獨佔模式占用顯示器時，桌面合成不顯示其他任何視窗，喵撲的候選窗也一樣。字照樣打得出來，但看不到候選，除非遊戲用 UI-less 模式自己畫。請在遊戲設定裡改用「無邊框視窗」。
 
 ### 預覽程式
 
-`Preview/PreviewApp.cpp` 是一個編輯框，經由 `Session` 和 `Keyboard.h` 打字，在組字下方顯示候選窗。組字以普通文字暫放在編輯框中，這不是文字服務。選單可切換拼音／注音、繁簡、造型、色調、候選字級和節日裝扮；單按 Shift 切換中英；方向鍵或 Tab 移動選中候選，Enter 送出選中的候選；連點莫莫五下切換繁簡，組字保留。
+`Preview/PreviewApp.cpp` 是一個編輯框，經由 `Session` 和 `Keyboard.h` 打字，在組字下方顯示候選窗。組字以普通文字暫放在編輯框中，這不是文字服務。選單可切換拼音／注音、繁簡、造型、色調、候選字級和節日裝扮；單按 Shift 切換中英；選字和展開的按鍵同「打字」一節；連點莫莫五下切換繁簡，組字保留。
 
 編輯框不接系統輸入法（`ImmAssociateContext`），所以系統鍵盤是微軟注音或拼音時也能直接打字。組字中按標點、大寫字母等不屬於讀音的字元，會先送出選中的候選，再輸入那個字元；Delete、Home、Ctrl+Z、Ctrl+V 等編輯鍵在組字中沒有作用；按滑鼠左鍵或右鍵會先結束組字。
 

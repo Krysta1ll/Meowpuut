@@ -60,11 +60,11 @@ rm -rf "$OUT"
 mkdir -p "$OUT/obj"
 UI=Windows/UI
 WARN=(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Werror)
-# MEOWPUUT_GLYPH: the 字景 strip's C ABI (mp_glyph_strip_*), the `glyph` feature of meowpuut-app-ffi built above.
+# MEOWPUUT_GLYPH: the journey's places (mp_glyph_place_of_characters), the `glyph` feature of meowpuut-app-ffi built above.
 DEFS=(-DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DMEOWPUUT_GLYPH=1)
 objects=()
 for src in "$UI/Blur.cpp" "$UI/CandidateLayout.cpp" "$UI/Festival.cpp" "$UI/GlassShape.cpp" "$UI/Scene.cpp" \
-           "$UI/GlyphStrip.cpp" "$UI/GlyphText.cpp" "$UI/SvgSnapshot.cpp" "$UI/Theme.cpp" "$UI/CandidateWindow.cpp" Windows/Session.cpp Windows/Keyboard.cpp Windows/PetLedger.cpp \
+           "$UI/PixelType.cpp" Windows/CandidateList.cpp "$UI/SvgSnapshot.cpp" "$UI/Theme.cpp" "$UI/CandidateWindow.cpp" Windows/Session.cpp Windows/Keyboard.cpp Windows/PetLedger.cpp \
            Windows/Desk/PulseChannel.cpp Windows/TextService/TextService.cpp; do
   obj="$OUT/obj/$(basename "${src%.cpp}").o"
   "$CXX" -std=c++17 "${WARN[@]}" -O2 -ffunction-sections -fdata-sections -fvisibility=hidden "${DEFS[@]}" -I "$UI" -c "$src" -o "$obj" &

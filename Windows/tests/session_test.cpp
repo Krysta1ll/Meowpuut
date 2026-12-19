@@ -1,5 +1,6 @@
 #include "../Session.h"
 #include "../Keyboard.h"
+#include "../CandidateList.h"
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -15,10 +16,24 @@ static void require(bool condition, const char *message) {
 static void type(meowpuut::Session &session, const char *keys) {
     for (; *keys; ++keys) require(session.key(static_cast<unsigned char>(*keys)), "key was not accepted");
 }
-static std::size_t indexOf(const meowpuut::Snapshot &s, const std::string &text) {
-    auto it = std::find(s.candidates.begin(), s.candidates.end(), text);
-    require(it != s.candidates.end(), "expected candidate absent on first page");
-    return static_cast<std::size_t>(it - s.candidates.begin());
+static const meowpuut::Candidate &found(const meowpuut::Snapshot &s, const std::string &text) {
+    auto it = std::find_if(s.candidates.begin(), s.candidates.end(), [&](const auto &c) { return c.text == text; });
+    require(it != s.candidates.end(), "expected candidate absent");
+    return *it;
+}
+static std::size_t japaneseCount(const meowpuut::Snapshot &s, std::size_t row) {
+    const auto end = s.candidates.begin() + static_cast<std::ptrdiff_t>(std::min(row, s.candidates.size()));
+    return static_cast<std::size_t>(std::count_if(s.candidates.begin(), end, [](const auto &c) { return c.japanese; }));
+}
+// Types a key the way the text service does: the candidate window first, then the engine.
+static bool press(meowpuut::Session &session, meowpuut::CandidateList &list, meowpuut::InputMode mode,
+                  const meowpuut::KeyEvent &event) {
+    const auto keysym = meowpuut::windowKey(event);
+    const bool takes = list.takes(keysym, event.shift);
+    const auto outcome = list.key(keysym, event.shift);
+    require(takes == outcome.handled, "the window's query and its key handling agree");
+    if (outcome.chosen) return session.choose(list.item(*outcome.chosen));
+    return outcome.handled || meowpuut::handleKey(session, mode, event);
 }
 
 static void verifyInputLimit(meowpuut::Session &py, meowpuut::Session &zy) {
@@ -91,7 +106,7 @@ static void verifyInputLimit(meowpuut::Session &py, meowpuut::Session &zy) {
 
     py.clear(); py.setSimplified(false); type(py, "woxihuanw");
     auto state = py.takeSnapshot();
-    require(py.chooseOnPage(indexOf(state, u8"我喜歡")), "prefix before rollover");
+    require(py.choose(found(state, u8"我喜歡")), "prefix before rollover");
     // Do not read the selected prefix until after the rollover and next key.
     feed(py, meowpuut::InputMode::Pinyin, pinyinA, limit - 1);
     require(meowpuut::handleKey(py, meowpuut::InputMode::Pinyin, pinyinB), "rollover after selected prefix");
@@ -102,9 +117,8 @@ static void verifyInputLimit(meowpuut::Session &py, meowpuut::Session &zy) {
     require(py.takeSnapshot().committed.empty(), "selected prefix and rollover delivered once");
 
     py.clear(); type(py, "wosukinihao");
-    require(py.key(0xff56), "navigate to mixed prefix before rollover");
     state = py.takeSnapshot();
-    require(py.chooseOnPage(indexOf(state, u8"我好き")), "mixed prefix before rollover");
+    require(py.choose(found(state, u8"我好き")), "mixed prefix before rollover");
     feed(py, meowpuut::InputMode::Pinyin, pinyinA, limit - 5);
     require(meowpuut::handleKey(py, meowpuut::InputMode::Pinyin, pinyinB), "rollover after mixed prefix");
     state = py.takeSnapshot();
@@ -125,7 +139,7 @@ static void verifyPrintableAcceptance(meowpuut::Session &session, meowpuut::Inpu
         require(allowed == meowpuut::canHandleKey(session, mode, event), "repeated TSF key query");
         const auto after = session.takeSnapshot();
         require(before.input == after.input && before.preedit == after.preedit &&
-                before.candidates == after.candidates && before.page == after.page &&
+                before.candidates == after.candidates &&
                 after.committed.empty(), "TSF query must not mutate composition");
         require(allowed == session.key(ch), "query and core key handling disagree");
     }
@@ -149,13 +163,13 @@ static void verifySharedBase(const std::filesystem::path &base, const std::files
         for (const auto &[keys, word] : {std::pair{"ma", u8"嗎"}, {"de", u8"的"}, {"wo", u8"我"}, {"nh", u8"你好"}}) {
             ranked.clear();
             type(ranked, keys);
-            require(indexOf(ranked.takeSnapshot(), word) == 0, "unified ranking: first candidate");
+            require(ranked.takeSnapshot().candidates.front().text == word, "unified ranking: first candidate");
         }
     }
     meowpuut::Session first(lexicon, true), second(lexicon, true);
     first.registerJapaneseWords(japanese);
     type(first, "nihao");
-    require(first.chooseOnPage(indexOf(first.takeSnapshot(), u8"你好")), "shared lexicon pinyin choice");
+    require(first.choose(found(first.takeSnapshot(), u8"你好")), "shared lexicon pinyin choice");
     require(first.takeSnapshot().committed == u8"你好", "shared lexicon commit");
     type(second, "woxihuanni");
     second.commit();
@@ -185,27 +199,25 @@ int main(int argc, char **argv) {
         type(py, "nihao");
         auto saved = py.takeSnapshot();
         require(saved.input == "nihao" && !saved.preedit.empty(), "pinyin composition");
-        require(py.chooseOnPage(indexOf(saved, u8"你好")), "pinyin choice");
+        require(py.choose(found(saved, u8"你好")), "pinyin choice");
         auto committed = py.takeSnapshot();
         require(committed.committed == u8"你好" && py.takeSnapshot().committed.empty(), "commit exactly once");
         require(saved.input == "nihao", "snapshot retains its own strings");
         type(zy, "su3cl3");
         require(zy.inputText() == u8"ㄋㄧˇㄏㄠˇ" && py.inputText().empty(), "zhuyin input as written");
         auto zhuyin = zy.takeSnapshot();
-        require(zy.chooseOnPage(indexOf(zhuyin, u8"你好")), "zhuyin choice");
+        require(zy.choose(found(zhuyin, u8"你好")), "zhuyin choice");
         require(zy.takeSnapshot().committed == u8"你好", "zhuyin commit");
         py.clear(); py.setSimplified(true); type(py, "hanyu");
         auto simplified = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(simplified, u8"汉语")), "simplified output");
+        require(py.choose(found(simplified, u8"汉语")), "simplified output");
         require(py.takeSnapshot().committed == u8"汉语", "simplified commit");
         py.clear(); type(py, "hanyu");
-        auto live = py.takeSnapshot();
-        require(!live.candidates.empty(), "a page to choose from");
-        require(!py.chooseOnPage(live.candidates.size()) && !py.chooseOnPage(SIZE_MAX), "indexes past the page are rejected");
-        require(py.takeSnapshot().committed.empty(), "a rejected index commits nothing");
+        require(!py.takeSnapshot().candidates.empty(), "candidates to choose from");
+        require(!py.choose({"", SIZE_MAX, 0, false}) && py.takeSnapshot().committed.empty(), "an index past the end commits nothing");
         py.clear(); py.setSimplified(false); type(py, "hanyu");
         auto traditional = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(traditional, u8"漢語")), "traditional output");
+        require(py.choose(found(traditional, u8"漢語")), "traditional output");
         require(py.takeSnapshot().committed == u8"漢語", "traditional commit");
         py.clear();
         for (char ch : std::string("nihao"))
@@ -215,8 +227,14 @@ int main(int argc, char **argv) {
         require(!meowpuut::handleKey(py, meowpuut::InputMode::Pinyin, {'C', 'c', false, true}), "pass through control shortcut");
         require(!meowpuut::handleKey(py, meowpuut::InputMode::Pinyin, {0x0d, 0, true}), "pass through shift+enter");
         require(py.takeSnapshot().input == "nihao", "shortcuts leave composition untouched");
-        require(meowpuut::canHandleKey(py, meowpuut::InputMode::Pinyin, {'1', '1'}), "query first candidate selection");
-        require(meowpuut::handleKey(py, meowpuut::InputMode::Pinyin, {'1', '1'}), "pinyin number selects");
+        meowpuut::CandidateList list;
+        const auto shown = [&list](meowpuut::Session &session) {
+            auto snapshot = session.takeSnapshot(list.count());
+            list.sync(snapshot, session.core(), !snapshot.committed.empty());
+            return snapshot;
+        };
+        shown(py);
+        require(press(py, list, meowpuut::InputMode::Pinyin, {'1', '1'}), "pinyin number selects");
         require(py.takeSnapshot().committed == u8"你好", "pinyin number commits first candidate");
         py.clear();
         for (char ch : std::string("hao")) py.key(ch);
@@ -232,7 +250,11 @@ int main(int argc, char **argv) {
                                         {static_cast<std::uint32_t>(vk), ch}), "zhuyin key mapping");
         }
         require(zy.takeSnapshot().input == "su3cl3", "zhuyin digits remain tone keys");
-        require(meowpuut::handleKey(zy, meowpuut::InputMode::Zhuyin, {'1', '!', true}), "zhuyin shift+number selects");
+        list.setInput(true, false);
+        shown(zy);
+        require(press(zy, list, meowpuut::InputMode::Zhuyin, {'1', '!', true}), "zhuyin shift+number selects");
+        list.setInput(false, false);
+        list.clear();
         require(zy.takeSnapshot().committed == u8"你好", "zhuyin selection commits");
         require(!meowpuut::handleKey(zy, meowpuut::InputMode::Zhuyin, {0x08, 0}), "backspace passes without composition");
         py.clear(); type(py, "nihao");
@@ -244,7 +266,7 @@ int main(int argc, char **argv) {
         require(meowpuut::handleKey(py, meowpuut::InputMode::Pinyin, space), "literal space without exact candidate");
         require(py.takeSnapshot().committed == "wox ", "pinyin typo is retained");
         py.clear(); type(py, "nihao");
-        require(meowpuut::handleKey(py, meowpuut::InputMode::Pinyin, {'1', '1'}), "first pending commit");
+        require(py.choose(found(py.takeSnapshot(), u8"你好")), "first pending commit");
         type(py, "emoji");
         require(meowpuut::handleKey(py, meowpuut::InputMode::Pinyin, space), "literal after pending commit");
         require(py.takeSnapshot().committed == u8"你好emoji ", "pending commits retain order");
@@ -258,8 +280,8 @@ int main(int argc, char **argv) {
         require(!py.japaneseRegistered(), "no Japanese words before registration");
         py.clear(); type(py, "wosukinihao");
         const auto off = py.takeSnapshot();
-        require(std::none_of(off.japaneseCandidates.begin(), off.japaneseCandidates.end(), [](bool j) { return j; }) &&
-                std::find(off.candidates.begin(), off.candidates.end(), u8"我好き你好") == off.candidates.end(),
+        require(japaneseCount(off, off.candidates.size()) == 0 &&
+                std::none_of(off.candidates.begin(), off.candidates.end(), [](const auto &c) { return c.text == u8"我好き你好"; }),
                 "no Japanese candidates while mixed typing is off");
         py.clear(); type(py, "nihao");
         require(py.registerJapaneseWords(argv[3]) > 0, "Japanese words registered");
@@ -270,121 +292,101 @@ int main(int argc, char **argv) {
         require(zy.registerJapaneseWords(argv[3]) == 0, "Japanese mixed candidates belong to pinyin mode");
         py.clear(); type(py, "wosukinihao");
         auto page = py.takeSnapshot();
-        require(!page.japaneseCandidates.empty() && page.japaneseCandidates.back(), "mixed choice appears after Chinese");
-        require(std::count(page.japaneseCandidates.begin(), page.japaneseCandidates.end(), true) == 1, "one mixed choice per page");
-        require(std::find(page.candidates.begin(), page.candidates.end(), u8"我好き你好") != page.candidates.end(), "whole mixed sentence appears");
-        {
-            // The digit of the last shown candidate selects; the next digit does not.
-            require(!page.candidates.empty() && page.candidates.size() <= 8, "a page holds one to eight candidates");
-            const auto lastDigit = static_cast<char>('0' + page.candidates.size());
-            const auto nextDigit = static_cast<char>(lastDigit + 1);
-            require(meowpuut::canHandleKey(py, meowpuut::InputMode::Pinyin, {static_cast<std::uint32_t>(lastDigit), lastDigit}),
-                    "shortcut reaches the last shown candidate");
-            require(!meowpuut::canHandleKey(py, meowpuut::InputMode::Pinyin, {static_cast<std::uint32_t>(nextDigit), nextDigit}),
-                    "no shortcut past the last shown candidate");
-        }
-        require(py.key(0xff56), "next candidate page");
-        page = py.takeSnapshot();
-        require(page.page == 1 && page.japaneseCandidates.back(), "mixed prefix appears last on next page");
-        require(py.chooseOnPage(indexOf(page, u8"我好き")), "select mixed prefix");
+        require(page.candidates.size() > 7 && page.candidates[6].text == u8"我好き你好" && page.candidates[6].japanese,
+                "the mixed sentence takes the row's last place");
+        require(japaneseCount(page, 7) == 1, "one mixed choice in the row");
+        require(japaneseCount(page, page.candidates.size()) > 1, "the other mixed choices follow in the panel");
+        require(py.choose(found(page, u8"我好き")), "select mixed prefix");
         auto partial = py.takeSnapshot();
         require(partial.committed == u8"我好き" && partial.input == "nihao", "mixed prefix leaves suffix intact");
         require(py.takeSnapshot().committed.empty(), "partial commit delivered once");
-        require(py.chooseOnPage(indexOf(partial, u8"你好")), "choose Chinese suffix");
+        require(py.choose(found(partial, u8"你好")), "choose Chinese suffix");
         require(py.takeSnapshot().committed == u8"你好", "suffix commits once");
         py.clear(); type(py, "nihaosuki");
         page = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(page, u8"你好好き")), "choose full mixed sentence");
+        require(py.choose(found(page, u8"你好好き")), "choose full mixed sentence");
         require(py.takeSnapshot().committed == u8"你好好き" && !py.hasComposition(), "full mixed consumes all input");
         py.clear(); type(py, "wohaokini");
         page = py.takeSnapshot();
-        require(page.candidates.back() == u8"我好き你" && page.japaneseCandidates.back(),
+        require(found(page, u8"我好き你").japanese && !page.candidates.front().japanese,
                 "pinyin-kana alias is available after Chinese candidates");
-        require(py.chooseOnPage(indexOf(page, u8"我好き你")), "select pinyin-kana mixed choice");
+        require(py.choose(found(page, u8"我好き你")), "select pinyin-kana mixed choice");
         require(py.takeSnapshot().committed == u8"我好き你", "pinyin-kana mixed commit");
         py.clear(); type(py, "nimenhaokinihao");
-        require(py.key(0xff56), "page to the mixed prefix");
         page = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(page, u8"你們好き")), "select pinyin-kana mixed prefix");
+        require(py.choose(found(page, u8"你們好き")), "select pinyin-kana mixed prefix");
         page = py.takeSnapshot();
         require(page.committed == u8"你們好き" && page.input == "nihao", "pinyin-kana prefix retains suffix");
-        require(py.chooseOnPage(indexOf(page, u8"你好")), "choose suffix after pinyin-kana prefix");
+        require(py.choose(found(page, u8"你好")), "choose suffix after pinyin-kana prefix");
         require(py.takeSnapshot().committed == u8"你好", "suffix remains unmodified and committed once");
         py.clear(); type(py, "woausuki");
         page = py.takeSnapshot();
-        require(!page.japaneseCandidates.empty() && page.japaneseCandidates.back(), "reviewed short au is registered");
-        require(page.candidates.back() == u8"我会う好き", "reviewed two-character reading participates in mixed input");
+        require(found(page, u8"我会う好き").japanese, "reviewed two-character reading participates in mixed input");
         py.clear(); type(py, "audio");
         page = py.takeSnapshot();
-        require(std::none_of(page.japaneseCandidates.begin(), page.japaneseCandidates.end(), [](bool value) { return value; }),
+        require(japaneseCount(page, page.candidates.size()) == 0,
                 "short au must not create a mixed candidate from English audio");
-        py.clear(); type(py, "wosuki");
-        page = py.takeSnapshot();
-        const auto mixedIndex = indexOf(page, u8"我好き");
-        require(mixedIndex < 7 && mixedIndex + 1 == page.candidates.size(), "short page mixed choice has contiguous last index");
-        const auto number = static_cast<char>('1' + mixedIndex);
-        require(meowpuut::handleKey(py, meowpuut::InputMode::Pinyin,
-                                    {static_cast<std::uint32_t>(number), number}), "number selects short-page mixed candidate");
-        require(py.takeSnapshot().committed == u8"我好き", "short-page shortcut selects displayed candidate");
-        py.clear(); type(py, "haokini");
-        page = py.takeSnapshot();
-        require(page.candidates.size() == 8 && page.candidates.back() == u8"好き你", "eighth displayed candidate is mixed");
-        require(meowpuut::canHandleKey(py, meowpuut::InputMode::Pinyin, {'8', '8'}), "eight is offered for the eighth candidate");
-        require(meowpuut::handleKey(py, meowpuut::InputMode::Pinyin, {'8', '8'}), "eight selects the eighth displayed candidate");
-        require(py.takeSnapshot().committed == u8"好き你", "eighth shortcut commits mixed choice");
+        // The digit under a candidate commits it, the Japanese word in the row's last place included.
+        for (const auto &[keys, word] : {std::pair{"wosuki", u8"我好き"}, {"haokini", u8"好き你"}}) {
+            py.clear(); list.clear(); type(py, keys);
+            page = shown(py);
+            const auto at = static_cast<std::size_t>(&found(page, word) - page.candidates.data());
+            require(at < 7 && (at == 6 || at + 1 == page.candidates.size()), "the mixed choice is in the row");
+            const auto digit = static_cast<char>('1' + at);
+            require(press(py, list, meowpuut::InputMode::Pinyin, {static_cast<std::uint32_t>(digit), digit}), "number selects the mixed choice");
+            require(shown(py).committed == word, "the digit commits what it stood under");
+        }
+        // Return's keysym in the engine takes the first candidate.
         py.clear(); type(py, "wosukinihao");
-        require(py.key(0xff56), "navigate to next page before return");
-        page = py.takeSnapshot();
-        require(!page.candidates.empty(), "next page has candidates");
-        const auto pageFirst = page.candidates.front();
-        require(py.key(0xff0d), "return selects current page");
-        require(py.takeSnapshot().committed == pageFirst, "return commits current page first candidate");
-        py.clear(); type(py, "wosukinihao");
-        require(py.key(0xff56), "page to prefix without snapshot");
-        page = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(page, u8"我好き")), "partial select without intervening snapshot");
-        page = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(page, u8"你好")), "select remaining phrase");
-        require(py.takeSnapshot().committed == u8"你好", "second selection committed");
+        const auto first = py.takeSnapshot().candidates.front().text;
+        require(py.key(0xff0d) && py.takeSnapshot().committed == first, "return commits the first candidate");
+        // The same keys open the panel, sift it and leave it without touching the reading.
+        py.clear(); list.clear(); type(py, "shi");
+        shown(py);
+        require(press(py, list, meowpuut::InputMode::Pinyin, {0x28, 0}) && list.isOpen() == list.layout().open && list.layout().open,
+                "down opens every candidate");
+        require(list.layout().tabs.size() > 1 && list.layout().total == list.items().size(), "the panel counts and sorts them");
+        require(press(py, list, meowpuut::InputMode::Pinyin, {0x1b, 0}) && !list.layout().open && py.hasComposition(),
+                "escape closes the panel and keeps the reading");
+        require(list.select(2) && list.selected() == std::size_t{2} && !list.select(99), "a program's own list selects in the row");
         zy.clear(); type(zy, "su3cl3v");
         auto zhPartial = zy.takeSnapshot();
-        require(zy.chooseOnPage(indexOf(zhPartial, u8"你好")), "select zhuyin prefix");
+        require(zy.choose(found(zhPartial, u8"你好")), "select zhuyin prefix");
         zhPartial = zy.takeSnapshot();
         require(zhPartial.committed == u8"你好" && zhPartial.input == "v", "zhuyin partial choice preserves unfinished syllable");
         // woxihuann reads as a whole now (我西湖ANN, English inside pinyin), so the unfinished initial is w.
         py.clear(); py.setSimplified(false); type(py, "woxihuanw");
         page = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(page, u8"我喜歡")), "pinyin incomplete sentence prefix");
+        require(py.choose(found(page, u8"我喜歡")), "pinyin incomplete sentence prefix");
         page = py.takeSnapshot();
         require(page.committed == u8"我喜歡" && page.input == "w" && py.segmentContext() == u8"我喜歡",
                 "partial selection retains short-lived context");
         meowpuut::Session separate(argv[1]);
         require(separate.segmentContext().empty(), "context remains isolated to its session");
         type(py, "o"); page = py.takeSnapshot();
-        require(!page.candidates.empty() && page.candidates.front() == u8"我", "context helps rank continued reading");
-        require(py.chooseOnPage(indexOf(page, u8"我")), "finish sentence");
+        require(!page.candidates.empty() && page.candidates.front().text == u8"我", "context helps rank continued reading");
+        require(py.choose(found(page, u8"我")), "finish sentence");
         require(py.takeSnapshot().committed == u8"我" && py.segmentContext().empty(), "completed sentence clears context");
         py.clear(); py.setSimplified(true); type(py, "woxihuanw");
         page = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(page, u8"我喜欢")), "simplified partial selection");
+        require(py.choose(found(page, u8"我喜欢")), "simplified partial selection");
         require(py.segmentContext() == u8"我喜歡", "simplified context normalized for ranking");
         require(py.key(0xff1b), "cancel remaining composition");
         require(py.segmentContext().empty(), "cancel clears composition context");
         require(py.takeSnapshot().committed == u8"我喜欢", "cancel preserves an undelivered selected prefix");
         py.clear(); py.setSimplified(false); type(py, "woxihuanw");
         page = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(page, u8"我喜歡")), "select prefix before deleting remainder");
+        require(py.choose(found(page, u8"我喜歡")), "select prefix before deleting remainder");
         require(py.key(0xff08), "delete last unconverted key");
         require(py.segmentContext().empty(), "deleting remaining input clears context");
         require(py.takeSnapshot().committed == u8"我喜歡", "deletion preserves pending prefix");
         py.clear(); py.setSimplified(false); type(py, "woxihuanw");
         page = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(page, u8"我喜歡")), "select prefix before mixed continuation");
+        require(py.choose(found(page, u8"我喜歡")), "select prefix before mixed continuation");
         require(py.segmentContext() == u8"我喜歡", "prefix context set");
         type(py, "ohaosukinihao");
-        require(py.key(0xff56), "page to mixed prefix");
         page = py.takeSnapshot();
-        require(py.chooseOnPage(indexOf(page, u8"我好好き")), "select mixed prefix after Chinese prefix");
+        require(py.choose(found(page, u8"我好好き")), "select mixed prefix after Chinese prefix");
         page = py.takeSnapshot();
         require(page.input == "nihao" && py.segmentContext().empty(), "mixed prefix retains raw suffix but clears old Chinese context");
         py.clear();

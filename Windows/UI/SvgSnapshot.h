@@ -11,10 +11,12 @@ struct SvgAssets {
     // data: URIs (or file paths) of the cats' pictures in Windows/UI/Assets.
     std::string mimimo, momo;
     std::string ornament;  // a festival's cluster at the bar's right end
+    std::string picture;   // 字景's place, as it fills DrawCommand::Kind::Picture
 };
 
 std::string renderSvg(const Scene &scene, const SvgAssets &assets,
                       const std::string &fontFamily = "Microsoft JhengHei UI, PingFang TC, sans-serif",
+                      const std::string &pixelFamily = "Meowpuut Pixel A, Meowpuut Pixel B, PingFang TC, sans-serif",
                       float scale = 2.0f);
 
 } // namespace meowpuut::ui

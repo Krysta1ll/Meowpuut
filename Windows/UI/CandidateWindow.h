@@ -18,6 +18,7 @@
 #endif
 #include <windows.h>
 
+#include "../CandidateList.h"
 #include "CandidateLayout.h"
 #include "Theme.h"
 
@@ -30,32 +31,35 @@ namespace meowpuut::ui {
 
 enum class ToneSetting { System, Light, Dark };
 
-CandidateTextSize loadCandidateTextSize();
-void saveCandidateTextSize(CandidateTextSize size);
-
-// The look of the window: the glass (the default, DESIGN.md) or 字景, the strip of the app's place with the pixel type
-// (FINAL.md §3, GlyphStrip.h). HKCU\Software\Meowpuut, DWORD CandidateSkin: 0 glass (also when missing), 1 glyph.
-// The companion writes it; the text service reads it when a composition starts, so a change shows at the next one.
-enum class CandidateSkin { Glass = 0, Glyph = 1 };
-CandidateSkin loadCandidateSkin();
+// 字景, paper in an ink frame with the place the journey has reached (the default), or the glass with the cats.
+enum class CandidateSkin { Glass = 0, Paper = 1 };
 
 struct CandidateWindowOptions {
     GlassShape shape = GlassShape::Capsule;
     Palette palette = Palette::Rose;
     ToneSetting tone = ToneSetting::System;
     CandidateTextSize textSize = CandidateTextSize::Standard;
-    CandidateSkin skin = CandidateSkin::Glass;
+    CandidateSkin skin = CandidateSkin::Paper;
+    unsigned count = 7;           // candidates in the closed row: 5, 7 or 9
+    bool vertical = false;        // the closed row runs down
+    bool pixel = false;           // 字景's candidates in 俐方體
+    bool picture = true;          // 字景's place at the right end
+    bool modeHint = true;         // 中 or 英 by the caret when they change places
     bool festivalOutfits = true;  // docs/FESTIVALS.md; off shows the plain cats
     bool simplified = false;      // picks Microsoft YaHei UI and zh-CN shaping
     std::wstring assetDirectory;  // empty: "Assets" next to this module
 };
 
+// The settings the companion and the taskbar menu write (docs/SETTINGS.md): HKCU\\Software\\Meowpuut. The text
+// service reads them when a composition starts, so a change shows at the next one. The rest of `options` is kept.
+void loadCandidateSettings(CandidateWindowOptions &options);
+void saveCandidateTextSize(CandidateTextSize size);
+
 // Called from the window's message handler, on the window's thread.
 struct CandidateWindowCallbacks {
-    std::function<void(std::size_t index)> choose;  // index on the current page
-    std::function<void(int direction)> page;        // -1 previous, +1 next (buttons and mouse wheel)
-    std::function<void()> toggleExpanded;
-    std::function<void()> toggleScript;             // 莫莫 was petted five times: switch Traditional/Simplified
+    std::function<void(std::size_t item)> choose;  // a candidate of the list was clicked
+    std::function<void()> changed;                 // the pointer opened, closed, sifted or scrolled the list
+    std::function<void()> toggleScript;            // 莫莫 was petted five times: switch Traditional/Simplified
 };
 
 class CandidateWindow {
@@ -82,26 +86,26 @@ public:
     // callbacks the change waits for the next call.
     void setOwner(HWND window);
 
-    // Replaces the content. A visible window redraws once, on the next trip
-    // through the message loop or on the next showNear(), whichever comes first.
-    void update(const CandidateViewModel &model);
+    // The list to show, and the cats on the glass (CandidateViewModel::seated). Call it after every change of
+    // the list. A visible window redraws once, on the next trip through the message loop or on the next
+    // showNear(), whichever comes first.
+    void update(std::shared_ptr<CandidateList> list, unsigned seated = 3);
     // Draws and places the window under the caret, above it when there is no
     // room below, inside the monitor work area. `caret` is in physical screen
-    // pixels (per-monitor DPI). An empty page hides the window.
+    // pixels (per-monitor DPI). An empty list hides the window.
     // While the foreground window fills its monitor without a frame (a
-    // borderless full-screen game or video), the bar is the plain single row:
-    // no cats, no caustics, opaque, nothing animated.
+    // borderless full-screen game or video), the window is one plain row:
+    // no panel, no cats, no picture, opaque, nothing animated.
     void showNear(const RECT &caret);
     void hide();
     bool visible() const;
+    // 中 or 英 in a small frame by the caret for a second; nothing while the candidates are up.
+    void showModeHint(bool english, bool zhuyin, const RECT &caret);
 
     void setOptions(const CandidateWindowOptions &options);
-    // 字景 only: the characters the ledger has committed (PetLedger::committedGraphemes), which is how far the
-    // journey has gone and so which place the strip shows. Read it when a composition starts, not on a key.
+    // The characters the ledger has committed (PetLedger::committedGraphemes): how far the journey has gone and so
+    // which place 字景 shows. Read it when a composition starts, not on a key.
     void setJourney(std::int64_t committedCharacters);
-    // True while the last frame was the 字景 strip (it falls back to the glass when the pixel fonts are not next to
-    // the DLL, and in a high-contrast theme, which draws the plain system-colour bar).
-    bool glyphShown() const;
     const CandidateWindowOptions &options() const;
     // Re-reads light/dark, transparency and high contrast.
     // The window does this itself on WM_SETTINGCHANGE; call it when the host

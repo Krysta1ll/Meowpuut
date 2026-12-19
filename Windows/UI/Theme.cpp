@@ -54,6 +54,33 @@ Palette parsePalette(std::string_view name) {
     return Palette::Rose;
 }
 
+Theme makePaperTheme(Appearance appearance, bool highContrast, Color systemWindow, Color systemText,
+                     Color systemHighlight, Color systemHighlightText, Color systemGrayText) {
+    if (highContrast) {
+        Theme t = makeTheme(appearance, Palette::Graphite, false, true, systemWindow, systemText, systemHighlight,
+                            systemHighlightText, systemGrayText);
+        t.border = 2;
+        return t;
+    }
+    Theme t;
+    t.appearance = appearance;
+    t.opaque = true;
+    const bool dark = appearance == Appearance::Dark;
+    const auto ink = [dark](std::uint32_t light, std::uint32_t night) { return Color::rgb(dark ? night : light); };
+    t.keyShadow = Color{0, 0, 0, 0.18f};
+    t.keyShadowBlur = 1;
+    t.keyShadowOffsetY = 1;
+    t.shadow = Color{0, 0, 0, dark ? 0.5f : 0.16f};
+    t.glassTop = t.glassBottom = ink(0xFFFCF4, 0x1B1917);
+    t.edge = t.text = ink(0x1E1C1A, 0xF0EBDD);
+    t.secondaryText = t.number = t.chevron = t.paw = ink(0x605C54, 0xACA797);
+    t.separator = t.disabledText = ink(0xB5AFA2, 0x57534B);
+    t.hover = t.pressed = ink(0xE6E0D0, 0x33302B);
+    t.accent = t.pillTop = t.pillBottom = ink(0xC4402A, 0xE2573A);
+    t.pillText = ink(0xFFFAF0, 0x151413);
+    return t;
+}
+
 Theme makeTheme(Appearance appearance, Palette palette, bool transparencyEnabled, bool highContrast,
                 Color systemWindow, Color systemText, Color systemHighlight, Color systemHighlightText,
                 Color systemGrayText) {
@@ -73,7 +100,7 @@ Theme makeTheme(Appearance appearance, Palette palette, bool transparencyEnabled
         t.separator = systemText;
         t.text = t.secondaryText = t.number = t.chevron = t.paw = systemText;
         t.disabledText = systemGrayText;
-        t.pillTop = t.pillBottom = systemHighlight;
+        t.pillTop = t.pillBottom = t.accent = systemHighlight;
         t.pillText = systemHighlightText;
         t.pillHighlight = t.pillGlow = kClear;
         t.hover = systemHighlight.withAlpha(0.35f);
@@ -82,7 +109,7 @@ Theme makeTheme(Appearance appearance, Palette palette, bool transparencyEnabled
         return t;
     }
 
-    t.tint = tintFor(palette, dark);
+    t.tint = t.accent = tintFor(palette, dark);
     if (dark) {
         t.shadow = Color{0, 0, 0, 0.45f};
         t.keyShadow = Color{0, 0, 0, 0.30f};

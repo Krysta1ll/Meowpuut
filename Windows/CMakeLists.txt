@@ -25,12 +25,13 @@ add_custom_target(meowpuut_ffi_build
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
     COMMENT "Building meowpuut-app-ffi Rust static library"
 )
-add_library(MeowpuutWindowsSession STATIC Session.cpp Keyboard.cpp PetLedger.cpp)
+add_library(MeowpuutWindowsSession STATIC Session.cpp Keyboard.cpp CandidateList.cpp PetLedger.cpp)
 add_dependencies(MeowpuutWindowsSession meowpuut_ffi_build)
 target_include_directories(MeowpuutWindowsSession PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../Engine/closed/crates/meowpuut-app-ffi/include")
 target_link_libraries(MeowpuutWindowsSession PUBLIC "${MEOWPUUT_FFI_LIB}")
-# The Rust library above is built with --features glyph: PetLedger.cpp records the day's journey place.
-target_compile_definitions(MeowpuutWindowsSession PRIVATE MEOWPUUT_GLYPH=1)
+target_include_directories(MeowpuutWindowsSession PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/UI")
+# The Rust library above is built with --features glyph: the candidate window's rules and the journey's places.
+target_compile_definitions(MeowpuutWindowsSession PUBLIC MEOWPUUT_GLYPH=1)
 if(WIN32)
     target_link_libraries(MeowpuutWindowsSession PUBLIC ws2_32 userenv ntdll bcrypt advapi32 shell32 ole32)
 endif()
@@ -66,11 +67,10 @@ if(MSVC)
 endif()
 
 if(WIN32)
-    # UI/GlyphStrip.cpp and GlyphText.cpp are the 字景 strip (mp_glyph_strip_*: meowpuut-app-ffi built with --features glyph above).
-    add_library(MeowpuutCandidateWindow STATIC UI/CandidateWindow.cpp UI/GlyphStrip.cpp UI/GlyphText.cpp)
+    add_library(MeowpuutCandidateWindow STATIC UI/CandidateWindow.cpp UI/PixelType.cpp)
     target_link_libraries(MeowpuutCandidateWindow PUBLIC MeowpuutCandidateLayout MeowpuutWindowsSession d2d1 dwrite windowscodecs ole32 uuid
                           user32 gdi32 advapi32)
-    target_compile_definitions(MeowpuutCandidateWindow PUBLIC UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00 MEOWPUUT_GLYPH=1)
+    target_compile_definitions(MeowpuutCandidateWindow PUBLIC UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
     if(MSVC)
         target_compile_options(MeowpuutCandidateWindow PRIVATE /utf-8 /W4 $<$<CONFIG:Release>:/GL /Gw /Gy>)
     endif()

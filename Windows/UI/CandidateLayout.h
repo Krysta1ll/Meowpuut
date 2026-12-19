@@ -1,14 +1,14 @@
 #pragma once
-// Platform-neutral layout of the candidate window (docs/DESIGN.md §4–§5).
-// The Direct2D window, the SVG snapshot and the unit tests all use this one
-// result, so they agree on shapes and positions. Text widths come from the
-// measurer and differ with the font.
+// Where the candidate window's parts go in the window (docs/DESIGN.md §4-§5).
+// What is listed, which candidate is selected and where the words stand comes
+// from the shared rules (CandidateList.h, mp_cand_*); this puts that list on
+// its ground - 字景's paper, or the glass with the cats on its edge. The
+// Direct2D window, the SVG snapshot and the unit tests use this one result.
 #include "CatSpriteData.h"
-
-#include <memory>
 #include "GlassShape.h"
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,25 +16,60 @@
 
 namespace meowpuut::ui {
 
-// The bar's frame was laid out around the earlier cat art: a 56 DIP picture
-// of 米米莫 behind the glass's left end, a 48 DIP picture of 莫莫 on its right
-// end and a tail under the capsule. The design is frozen, so that art's
-// measurements stay as the constants they have become. They place the glass,
-// the first candidate, the expand arrow and the window's edges. The cats
-// drawn now (CatSpriteData.h) feed into none of them.
-struct BarFrame {
-    // The two boxes the frame was measured from, one at each end of the glass.
-    static constexpr float leftHeight = 56, leftWidth = leftHeight * 0.9135f;
-    static constexpr float rightHeight = 48, rightWidth = rightHeight * 1.0543f;
-    // How far down each box the line one DIP above the glass body crosses it.
-    static constexpr float leftSeat = 0.5378f, rightSeat = 0.5003f;
-    // Fractions of the left box's width: where the glass starts, where the
-    // first candidate starts, and up to where the cloud has no bump.
-    static constexpr float glassStart = 0.24f, rowStart = 0.92f, cloudClear = 0.79f;
-    // This much of the expand arrow's box lies inside the right box.
-    static constexpr float arrowInset = 14;
-    // The strip under the capsule's left end; it ends one DIP below the glass.
-    static constexpr float stripHeight = 21, stripAspect = 4.0205f;
+// One way text is set. Pixel type is 俐方體, drawn without antialiasing.
+struct TextFace {
+    float size = 16; // DIPs
+    bool strong = false;
+    bool pixel = false;
+    bool operator==(const TextFace &o) const { return size == o.size && strong == o.strong && pixel == o.pixel; }
+};
+
+class TextMeasurer {
+public:
+    virtual ~TextMeasurer() = default;
+    // Advance width of one line of UTF-8 text, in DIPs.
+    virtual float measure(std::string_view utf8, const TextFace &face) = 0;
+};
+
+enum class CandidateTextSize { Small, Standard, Large };
+
+// The window's type: candidates, the selected one, and the numbers and tabs.
+struct CandidateType {
+    TextFace text, strong, small;
+    // `pixelText`: the candidates too are in 俐方體, whose 12-pixel grid needs
+    // whole multiples of 12 device pixels, so its size goes by `scale`.
+    static CandidateType of(bool paper, bool pixelText, CandidateTextSize size, float scale);
+    bool operator==(const CandidateType &o) const { return text == o.text && strong == o.strong && small == o.small; }
+};
+
+// The list as the shared rules lay it out, in DIPs from its own top-left.
+struct ListCell {
+    std::size_t item = 0;   // index into the candidates
+    std::string text;       // shortened when it did not fit
+    std::string number;     // "3", "\u21E7" "3", or empty
+    bool selected = false, japanese = false;
+    RectF frame;
+    float numberX = 0, textX = 0, pawX = 0;
+};
+struct ListTab {
+    unsigned kind = 0;      // 0 to 3: 全部, 單字, 詞組, 表情; 4: a tone filter
+    unsigned tone = 0;      // 1 to 4
+    bool active = false;
+    RectF frame;
+};
+// What changed since the layout before: which transition may play.
+enum class ListChange { None, Open, Close, Sift, ScrollDown, ScrollUp, Select };
+struct ListLayout {
+    SizeF size;
+    bool open = false;
+    ListChange change = ListChange::None;
+    std::vector<ListCell> cells;
+    std::vector<ListTab> tabs;
+    std::size_t total = 0;
+    float totalRight = 0;
+    std::optional<RectF> arrow, picture, track;
+    RectF thumb;
+    const ListCell *selected() const;
 };
 
 enum class Cat { Mimimo, Momo };
@@ -58,76 +93,45 @@ struct FestivalArt {
     float rightWidth = 0, rightHeight = 0;
 };
 
+// A transition under way: the new state is already there and takes keys, only
+// the eye is led to it. `t` is the eased way through, 1 when nothing moves.
+struct Motion {
+    ListChange change = ListChange::None;
+    float t = 1;
+    float height = 0;    // of the ground before
+    RectF mark;          // the selected cell's frame before, in window DIPs
+    bool above = false;  // the window stands over the caret and grows upwards
+};
+
 struct CandidateViewModel {
-    std::vector<std::string> candidates;  // the current page, in engine order
-    std::vector<bool> japanese;           // parallel to candidates
-    std::size_t highlighted = 0;
-    std::size_t page = 0;
-    bool lastPage = true;
-    bool expanded = false;
-    bool shiftNumbers = false;            // Zhuyin selects with Shift+digit: label "⇧1"
-    std::string preedit;                  // shown in the expanded header
-    std::string modeLabel;                // e.g. "拼 · 繁"
+    ListLayout list;
+    CandidateType type;
+    CandidateTextSize size = CandidateTextSize::Standard;
+    bool paper = true;                    // 字景; false: the glass
+    bool simplified = false;              // the tabs' names
     GlassShape shape = GlassShape::Capsule;
-    bool decorations = true;              // false in high contrast: no cats
+    bool decorations = true;              // the glass's cats; false in high contrast and over a full-screen game
     // The cats on the glass: bit 0 米米莫, bit 1 莫莫 (MP_PETS_MIMIMO, MP_PETS_MOMO).
     // While 米米莫 walks on your window's top edge (the desk's 乙 seat, FINAL.md
     // §4.2) only 莫莫 sits here; the text service reads it from the desk's
     // section (Desk/PulseChannel.h glassCats).
     unsigned seated = 3;
-    std::optional<std::size_t> hovered;   // candidate under the pointer
-    std::optional<std::size_t> pressed;   // candidate under a held mouse button
+    std::optional<std::size_t> hovered;   // item under the pointer
+    std::optional<std::size_t> pressed;   // item under a held mouse button
     CatReaction reactions[2];             // indexed by Cat; the window sets them after a click
     std::shared_ptr<const FestivalArt> festival;  // null on an ordinary day
+    Motion motion;
 };
 
-class TextMeasurer {
-public:
-    virtual ~TextMeasurer() = default;
-    // Advance width of one line of UTF-8 text, in DIPs.
-    virtual float measure(std::string_view utf8, float size, bool medium) = 0;
-};
-
-struct LayoutLimits {
-    float maxWidth = 960;  // the monitor work area, in DIPs
-};
-
-enum class CandidateTextSize { Small, Standard, Large };
-
-// The desktop numbers of docs/DESIGN.md §5; what differs on Windows is listed there.
-struct Metrics {
-    float font = 16, numberFont = 12, headerFont = 12;
-    float barHeight = 39;                         // the body band candidates sit in
-    float cellPad = 9, numberGap = 5, pawGap = 3, cellGap = 2;
-    float pawRatio = 0.45f;                       // paw mark size, in font sizes
-    float pillRatio = 0.70f;
-    float chevronWidth = 22;
-    float padLeft = 14, padTop = 4, padRight = 14, padBottom = 18; // room for the drop shadow
-    float minRow = 120;                           // a short page still reads as a bar
-    // One candidate is cut in the middle past this width or past this share
-    // of the row, whichever is smaller.
-    float longCandidateMax = 440, ellipsisRatio = 0.70f;
-    // Expanded panel
-    float panelCorner = 18, panelMinWidth = 320, panelMaxWidth = 560;
-    float gridCellHeight = 32, gridRowGap = 4, gridColumnGap = 4, gridMinCell = 108;
-    float headerHeight = 24, footerHeight = 30;
-
-    static Metrics forTextSize(CandidateTextSize size);
-};
-
-struct CandidateCell {
-    std::size_t index = 0;
-    RectF frame;           // hit area
-    RectF pill;            // selection / hover capsule
-    std::string number;    // "1", "⇧1"
-    float numberX = 0, numberWidth = 0;
-    std::string text;      // possibly middle-ellipsised
-    float textX = 0, textWidth = 0;
-    float centerY = 0;     // vertical centre of the text line
-    bool japanese = false;
-    RectF paw;             // the paw marker box, when japanese
-    bool truncated = false;
-};
+// Clear space round the ground, for its shadows; 字景's and the glass's.
+struct GroundMargin { float left, top, right, bottom; };
+constexpr GroundMargin kPaperMargin{16, 8, 16, 20}, kGlassMargin{14, 4, 14, 18};
+// The glass: room over it for the cats, its height at each text size, above
+// and below the words of the open panel, and the panel's corners.
+constexpr float kCatRoom = 32, kPanelInset = 5, kPanelCorner = 18;
+// A shorter bar is a capsule whatever the shape: between its waves or bumps no cat finds a level seat.
+constexpr float kShapedWidth = 230;
+float glassHeight(CandidateTextSize size);
 
 // Where a cat's picture and its measurements come from.
 struct CatArt {
@@ -151,45 +155,41 @@ struct CatPlacement {
 };
 
 struct CandidateLayout {
-    Metrics metrics;
+    bool paper = true;
     SizeF size;                    // window size in DIPs, shadow margins included
-    RectF content;                 // the glass and the room kept for the cats: what must stay on screen
+    RectF content;                 // the ground and the room kept for the cats: what must stay on screen
+    RectF ground;                  // the paper, or the glass's rectangle
+    ListLayout list;               // in window DIPs
+    std::optional<RectF> picture;  // the picture inside the frame, its rule included
+    bool pictureBeside = true;     // beside the words (the rule is its left edge), or under a column (its top edge)
+    float anchorX = 0;             // lines up with the caret: the first candidate's left edge
+    // The glass only
     GlassShape shape = GlassShape::Capsule;
-    bool expanded = false;
-    bool decorations = true;
-    GlassOutline glass;            // the bar, or the expanded panel
+    bool panel = false;            // a rounded panel: every candidate, or a column
+    float barHeight = 38;
+    GlassOutline glass;
+    bool decorations = false;
     std::vector<CatPlacement> cats; // in drawing order; a cat with no level seat is left out
     std::shared_ptr<const FestivalArt> festival; // keeps the dressed sprites the cats point to
     bool dressed = false;          // the cats are the festival's
     std::optional<RectF> ornament; // the festival's cluster at the bar's right end
-    std::vector<CandidateCell> cells;
-    RectF chevron;                 // expand / collapse
-    bool chevronUp = false;
-    // Aligned to the caret: the left edge of the first candidate. The expanded
-    // panel keeps the same value, so the glass does not move when it opens.
-    float anchorX = 0;
-    // Expanded only
-    std::string preedit, modeLabel;
-    float headerY = 0;             // centre line of the header
-    float preeditX = 0, modeRight = 0;
-    RectF prevPage, nextPage;
-    bool canPrev = false, canNext = false;
-    std::string pageLabel;
-    PointF pageLabelCenter;
 };
 
-enum class HitKind { None, Candidate, Expand, PrevPage, NextPage, Mimimo, Momo };
+// Candidate and Tab: `index` is the item, or the tab's place in list.tabs.
+enum class HitKind { None, Candidate, Arrow, Tab, Mimimo, Momo };
 struct Hit {
     HitKind kind = HitKind::None;
     std::size_t index = 0;
 };
 
-CandidateLayout layoutCandidates(const CandidateViewModel &model, TextMeasurer &measurer,
-                                 const LayoutLimits &limits = {}, const Metrics &metrics = {});
+CandidateLayout layoutCandidates(const CandidateViewModel &model);
 Hit hitTest(const CandidateLayout &layout, PointF point);
-// True where the window shows something a click can land on: the glass or a
+// True where the window shows something a click can land on: the ground or a
 // cat. The shadow around them lets clicks through.
 bool coversPoint(const CandidateLayout &layout, PointF point);
+
+// 字景's outline: corners cut in two steps of 2 DIPs.
+GlassOutline steppedOutline(const RectF &rect);
 
 // Screen coordinates in physical pixels.
 struct PixelRect {
@@ -204,12 +204,5 @@ struct PixelPoint {
 // under the caret; it goes above when there is no room below. `content` stays
 // inside `work` (the monitor work area); the shadow may hang out.
 PixelPoint placeNearCaret(const CandidateLayout &layout, float scale, PixelRect caret, PixelRect work);
-
-// Keeps the head and tail of `text` around "…" so it fits `maxWidth`.
-// Never cuts inside a UTF-8 sequence, between a character and its combining
-// marks or variation selector, inside a joined emoji or inside a flag.
-std::string ellipsizeMiddle(std::string_view text, float maxWidth, float size, bool medium, TextMeasurer &measurer);
-
-std::vector<std::string_view> utf8CodePoints(std::string_view text);
 
 } // namespace meowpuut::ui

@@ -11,8 +11,6 @@
 
 namespace meowpuut {
 namespace {
-constexpr std::size_t pageSize = 7;
-
 struct JapaneseEntry {
     std::string reading;
     std::string text;
@@ -101,7 +99,7 @@ std::size_t Session::registerJapaneseWords(const std::filesystem::path &path) {
 void Session::refreshCandidates() {
     chinese_.clear(); mixed_.clear();
     const auto count = mpn_candidate_count(session_.get());
-    for (std::size_t i = 0; i < count; ++i) chinese_.push_back({mpn_candidate(session_.get(), i), i, 0, false});
+    for (std::size_t i = 0; i < count; ++i) chinese_.push_back({mpn_candidate(session_.get(), i), i, mpn_candidate_consumed(session_.get(), i), false});
     if (!pinyin_ || !japaneseRegistered_) return;
     const std::string raw = mpn_input(session_.get());
     const std::string whole = mpn_mixed_pinyin(session_.get(), raw.c_str(), simplified_ ? 1 : 0);
@@ -117,42 +115,21 @@ void Session::refreshCandidates() {
     add(whole, raw.size());
     add(prefix, consumed);
 }
-std::vector<Session::Candidate> Session::pageCandidates() const {
-    std::vector<Candidate> result;
-    const auto start = std::min(page_ * pageSize, chinese_.size());
-    const auto end = std::min(start + pageSize, chinese_.size());
-    result.insert(result.end(), chinese_.begin() + start, chinese_.begin() + end);
-    // Preserve every Chinese slot. At most one Japanese-containing choice is
-    // appended, and additional interpretations remain reachable on later pages.
-    if (page_ < mixed_.size()) result.push_back(mixed_[page_]);
-    return result;
-}
 bool Session::key(std::int32_t key) {
-    if ((key == 0xff55 || key == 0xff56) && hasComposition()) {
-        const auto pages = std::max((chinese_.size() + pageSize - 1) / pageSize, mixed_.size());
-        if (key == 0xff55 && page_ > 0) --page_;
-        if (key == 0xff56 && page_ + 1 < pages) ++page_;
-        return true;
-    }
-    if (key == 0xff0d && hasComposition() && !pageCandidates().empty())
-        return chooseOnPage(0);
+    if (key == 0xff0d && !chinese_.empty()) return choose(Candidate(chinese_.front()));
     // The caller may process another key before reading a snapshot. Preserve
     // a previous partial commit even if the next key cancels the remainder.
     pending_ += mpn_committed(session_.get());
     mpn_clear_commit(session_.get());
     const bool handled = mpn_key(session_.get(), key) != 0;
-    if (handled) { page_ = 0; refreshCandidates(); }
+    if (handled) refreshCandidates();
     return handled;
 }
 bool Session::hasComposition() const { return *mpn_input(session_.get()) != '\0'; }
 std::string_view Session::input() const { return mpn_input(session_.get()); }
 std::string_view Session::inputText() const { return mpn_input_text(session_.get()); }
 std::string Session::segmentContext() const { return mpn_segment_context(session_.get()); }
-bool Session::canChooseOnPage(std::size_t index) const { return index < pageCandidates().size(); }
-bool Session::chooseOnPage(std::size_t index) {
-    const auto choices = pageCandidates();
-    if (index >= choices.size()) return false;
-    const auto &choice = choices[index];
+bool Session::choose(const Candidate &choice) {
     pending_ += mpn_committed(session_.get());
     mpn_clear_commit(session_.get());
     if (choice.japanese) {
@@ -164,7 +141,7 @@ bool Session::chooseOnPage(std::size_t index) {
         for (const auto c : remaining) if (!mpn_key(session_.get(), static_cast<unsigned char>(c)))
             throw std::runtime_error("Cannot restore unconverted reading");
     } else if (!mpn_choose(session_.get(), choice.index)) return false;
-    page_ = 0; refreshCandidates();
+    refreshCandidates();
     return true;
 }
 bool Session::commitLiteralWithSpace() {
@@ -173,21 +150,21 @@ bool Session::commitLiteralWithSpace() {
     pending_ += mpn_input(session_.get());
     pending_ += ' ';
     mpn_clear(session_.get());
-    page_ = 0; refreshCandidates();
+    refreshCandidates();
     return true;
 }
 void Session::commit() {
     pending_ += mpn_committed(session_.get());
     mpn_clear_commit(session_.get());
     mpn_commit(session_.get());
-    page_ = 0; refreshCandidates();
+    refreshCandidates();
 }
 void Session::setSimplified(bool value) {
     simplified_ = value; mpn_set_simplified(session_.get(), value);
-    page_ = 0; refreshCandidates();
+    refreshCandidates();
 }
-void Session::clear() { mpn_clear(session_.get()); pending_.clear(); page_ = 0; refreshCandidates(); }
-Snapshot Session::takeSnapshot() {
+void Session::clear() { mpn_clear(session_.get()); pending_.clear(); refreshCandidates(); }
+Snapshot Session::takeSnapshot(std::size_t row) {
     Snapshot result;
     auto *s = session_.get();
     result.input = mpn_input(s); result.preedit = mpn_preedit(s);
@@ -195,14 +172,12 @@ Snapshot Session::takeSnapshot() {
     pending_.clear();
     result.committed += mpn_committed(s);
     mpn_clear_commit(s);
-    result.page = page_;
-    const auto choices = pageCandidates();
-    for (const auto &choice : choices) {
-        result.candidates.push_back(choice.text);
-        result.japaneseCandidates.push_back(choice.japanese);
+    result.candidates = chinese_;
+    if (!mixed_.empty()) {
+        const auto place = std::min(row - 1, chinese_.size());
+        result.candidates.insert(result.candidates.begin() + static_cast<std::ptrdiff_t>(place), mixed_.front());
+        result.candidates.insert(result.candidates.end(), mixed_.begin() + 1, mixed_.end());
     }
-    const auto pages = std::max((chinese_.size() + pageSize - 1) / pageSize, mixed_.size());
-    result.lastPage = page_ + 1 >= pages;
     return result;
 }
 }

@@ -5,8 +5,6 @@
 #
 # 1. Layout tests (bounds-checked standard library, UndefinedBehaviorSanitizer;
 #    AddressSanitizer with MEOWPUUT_ASAN=1).
-# 1b. glyph_strip_test: the 字景 strip's platform half (atlas, slice, clock, hit tests) against the host Rust library
-#    built with --features glyph, with a fixed text engine in place of DirectWrite.
 # 2. pet_ledger_test (word-count ledger, no lexicon needed), then session_test against the host Rust library and a generated lexicon
 #    (MEOWPUUT_LEXICON_DIR, default Engine/.build/lexicon), when the lexicon exists.
 #    desk_test: the desk-pet process's portable parts (pulse channel and glass seat, world filter, clay walk frames,
@@ -14,9 +12,7 @@
 #    smoke run (Windows/Desk/DeskSmoke.h), bounds-checked and under UndefinedBehaviorSanitizer; the desk's sprite
 #    tables and CatSpriteData.h against assets/brand/cats/cats.json (`sprites` and `desk`).
 # 3. SVG snapshots of every shape, tone and state, converted to PNG
-#    (macOS: text is measured with Core Text; needs rsvg-convert), and the 字景 candidate window, text included
-#    (render_glyph_previews, Core Text standing in for DirectWrite, the same GlyphStripView the window uses), plus its
-#    per-key cost.
+#    (macOS: the list is the shared rules' own, text is measured with Core Text; needs rsvg-convert).
 # 4. MinGW-w64 cross build of the Rust engine, the candidate window, the
 #    preview app, the text service DLL (scripts/build-windows-ime.sh) and the
 #    desk-pet process (scripts/build-windows-desk.sh), with GCC MinGW-w64 or
@@ -60,13 +56,6 @@ fi
 echo "== first-run defaults test"
 "$CXX" -std=c++17 "${WARN[@]}" -O1 -g Windows/tests/input_defaults_test.cpp -o "$OUT/input_defaults_test"
 run_test "$OUT/input_defaults_test"
-
-echo "== glyph strip test"
-# The 字景 strip (GlyphStrip.cpp) needs the Rust library built with --features glyph.
-cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --features glyph --crate-type staticlib
-"$CXX" -std=c++17 "${WARN[@]}" -O1 -g -I "$UI" "$UI/GlyphStrip.cpp" "$UI/tests/glyph_strip_test.cpp" \
-  target/release/libmeowpuut_app.a -o "$OUT/glyph_strip_test"
-run_test "$OUT/glyph_strip_test"
 
 echo "== pet ledger test"
 # Needs the host Rust library but not the lexicon.
@@ -118,7 +107,7 @@ echo "== session test"
 LEX="${MEOWPUUT_LEXICON_DIR:-Engine/.build/lexicon}"
 if [ -f "$LEX/check-sources/native-pinyin.tsv" ] && [ -f "$LEX/check-sources/native-zhuyin.tsv" ] && [ -f "$LEX/native-japanese.tsv" ]; then
   cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --features glyph --crate-type staticlib
-  "$CXX" -std=c++17 -O2 Windows/Session.cpp Windows/Keyboard.cpp Windows/tests/session_test.cpp \
+  "$CXX" -std=c++17 -O2 -DMEOWPUUT_GLYPH -I "$UI" Windows/Session.cpp Windows/Keyboard.cpp Windows/CandidateList.cpp Windows/tests/session_test.cpp \
     target/release/libmeowpuut_app.a -o "$OUT/session_test"
   BASE=()
   if [ -f "$LEX/mimo_base.bin" ]; then BASE=("$LEX/mimo_base.bin"); fi
@@ -130,8 +119,8 @@ fi
 
 echo "== SVG snapshots"
 if [ "$(uname)" = Darwin ] && command -v rsvg-convert >/dev/null; then
-  "$CXX" -std=c++17 -O1 -I "$UI" "${PORTABLE[@]}" "$UI/tools/render_previews.cpp" \
-    -framework CoreText -framework CoreFoundation -o "$OUT/render_previews"
+  "$CXX" -std=c++17 "${WARN[@]}" -O1 -DMEOWPUUT_GLYPH -I "$UI" "${PORTABLE[@]}" Windows/CandidateList.cpp "$UI/tools/render_previews.cpp" \
+    target/release/libmeowpuut_app.a -framework CoreText -framework CoreGraphics -framework ImageIO -framework CoreFoundation -o "$OUT/render_previews"
   rm -rf "$OUT/previews"
   mkdir -p "$OUT/previews"
   "$OUT/render_previews" "$UI/Assets" "$OUT/previews"
@@ -142,18 +131,6 @@ if [ "$(uname)" = Darwin ] && command -v rsvg-convert >/dev/null; then
   echo "PNG snapshots in $OUT/previews"
 else
   echo "skipped: needs macOS and rsvg-convert"
-fi
-
-echo "== 字景 candidate window previews"
-if [ "$(uname)" = Darwin ]; then
-  "$CXX" -std=c++17 "${WARN[@]}" -O2 -I "$UI" "$UI/GlyphStrip.cpp" "$UI/tools/render_glyph_previews.cpp" target/release/libmeowpuut_app.a \
-    -framework CoreText -framework CoreGraphics -framework CoreFoundation -framework ImageIO -o "$OUT/render_glyph_previews"
-  rm -rf "$OUT/glyph-previews"
-  mkdir -p "$OUT/glyph-previews"
-  "$OUT/render_glyph_previews" "$UI/Assets/fonts" "$OUT/glyph-previews"
-  "$OUT/render_glyph_previews" "$UI/Assets/fonts" "$OUT/glyph-previews" bench
-else
-  echo "skipped: needs macOS (Core Text)"
 fi
 
 echo "== MinGW-w64 cross build"
@@ -182,7 +159,7 @@ rm -rf "$MW"
 mkdir -p "$MW/obj"
 DEFS=(-DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DMEOWPUUT_GLYPH=1)
 objects=()
-for src in "${PORTABLE[@]}" "$UI/GlyphStrip.cpp" "$UI/GlyphText.cpp" "$UI/CandidateWindow.cpp" Windows/Session.cpp Windows/Keyboard.cpp Windows/Preview/PreviewApp.cpp; do
+for src in "${PORTABLE[@]}" "$UI/PixelType.cpp" "$UI/CandidateWindow.cpp" Windows/CandidateList.cpp Windows/Session.cpp Windows/Keyboard.cpp Windows/Preview/PreviewApp.cpp; do
   obj="$MW/obj/$(basename "${src%.cpp}").o"
   "$MCXX" -std=c++17 "${WARN[@]}" -O2 "${DEFS[@]}" -I "$UI" -c "$src" -o "$obj"
   objects+=("$obj")

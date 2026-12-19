@@ -24,40 +24,51 @@ void check(bool ok, const char *what, int line) {
 }
 #define CHECK(x) check((x), #x, __LINE__)
 
-// Deterministic widths: CJK and kana one em, ASCII ~0.55 em.
-class FixedMeasurer : public TextMeasurer {
-public:
-    int calls = 0;
-    float measure(std::string_view text, float size, bool medium) override {
-        ++calls;
-        float w = 0;
-        for (auto cp : utf8CodePoints(text)) {
-            const auto c = static_cast<unsigned char>(cp[0]);
-            if (c < 0x80) w += (c >= '0' && c <= '9') ? 0.60f : 0.55f;
-            else if (cp == "\xE2\x87\xA7") w += 0.80f;
-            else w += 1.0f;
-        }
-        return w * size * (medium ? 1.02f : 1.0f);
+// A row or an open panel as the shared rules hand it over (CandidateList::layout), at standard size with
+// the glass's measures. The rules themselves are tested in Engine/crates/meowpuut-candidates.
+ListLayout listOf(const std::vector<std::string> &words, bool open = false, std::size_t selected = 0) {
+    constexpr float lead = 9, row = 35, bar = 28, arrow = 28, trail = 30;
+    ListLayout list;
+    list.open = open;
+    float x = lead, y = open ? bar + 4 : 0;
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        const float width = 36 + 16 * static_cast<float>(words[i].size()) / 3;
+        if (open && i > 0 && i % 4 == 0) { x = lead; y += row; }
+        const float height = open ? row - 2 : row - 10;
+        list.cells.push_back({i, words[i], std::to_string(i + 1), i == selected, false,
+                              {x, open ? y : 5, width, height}, x + 9, x + 21, -1});
+        x += width + 2;
+        list.size.width = std::max(list.size.width, x);
     }
-};
-
-bool validUtf8(const std::string &s) {
-    std::size_t i = 0;
-    while (i < s.size()) {
-        const auto c = static_cast<unsigned char>(s[i]);
-        std::size_t len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
-        if (len == 0 || i + len > s.size()) return false;
-        for (std::size_t k = 1; k < len; ++k)
-            if ((static_cast<unsigned char>(s[i + k]) >> 6) != 0x2) return false;
-        i += len;
+    list.size.width = open ? std::max(list.size.width + lead, 348.0f) : list.size.width + arrow + trail;
+    list.size.height = open ? y + row + 4 : row;
+    list.arrow = open ? RectF{list.size.width - arrow - lead, 0, arrow, bar} : RectF{list.size.width - arrow - trail, 0, arrow, row};
+    if (open) {
+        for (unsigned kind = 0; kind < 4; ++kind) list.tabs.push_back({kind, 0, kind == 0, {lead + 40 * static_cast<float>(kind), 0, 38, bar}});
+        list.total = words.size();
+        list.totalRight = list.arrow->x - 2;
     }
-    return true;
+    return list;
 }
 
-CandidateViewModel sample() {
+const std::vector<std::string> kWords = {"你好", "妳好", "你好呀", "擬好", "泥好", "尼好", "すし"};
+
+CandidateViewModel sample(bool open = false, std::size_t selected = 0) {
     CandidateViewModel m;
-    m.candidates = {"你好", "妳好", "你好呀", "擬好", "泥好", "尼好", "你號", "すし"};
-    m.japanese = {false, false, false, false, false, false, false, true};
+    m.paper = false;
+    m.type = CandidateType::of(false, false, CandidateTextSize::Standard, 1);
+    m.list = listOf(kWords, open, selected);
+    m.list.cells.back().japanese = true;
+    m.list.cells.back().pawX = m.list.cells.back().frame.right() - 17;
+    return m;
+}
+
+CandidateViewModel paperSample(bool open = false) {
+    auto m = sample(open);
+    m.paper = true;
+    m.type = CandidateType::of(true, false, CandidateTextSize::Standard, 1);
+    m.list.picture = RectF{m.list.size.width, 0, 84, m.list.size.height};
+    m.list.size.width += 84;
     return m;
 }
 
@@ -124,33 +135,59 @@ void testShapes() {
     CHECK(parseGlassShape("nope") == GlassShape::Capsule);
 }
 
-void testCollapsed() {
-    FixedMeasurer measurer;
+std::size_t count(const Scene &scene, DrawCommand::Kind kind) {
+    std::size_t n = 0;
+    for (const auto &c : scene.commands) n += c.kind == kind;
+    return n;
+}
+
+void testGlass() {
     auto model = sample();
     for (auto shape : {GlassShape::Capsule, GlassShape::Wave, GlassShape::Cloud}) {
         model.shape = shape;
-        const auto L = layoutCandidates(model, measurer);
-        const auto &m = L.metrics;
-        CHECK(L.cells.size() == model.candidates.size());
-        // One line per cell, ordered, non-overlapping, within the glass body.
-        for (std::size_t i = 0; i < L.cells.size(); ++i) {
-            const auto &c = L.cells[i];
-            CHECK(std::fabs(c.frame.height - m.barHeight) < 0.01f);
-            CHECK(c.textX >= c.frame.x + m.cellPad - 0.01f);
-            CHECK(c.textX + c.textWidth <= c.frame.right() - m.cellPad + 0.01f);
-            CHECK(!c.truncated);
-            CHECK(c.pill.height < c.frame.height);
-            if (i > 0) CHECK(c.frame.x >= L.cells[i - 1].frame.right() + m.cellGap - 0.01f);
-            CHECK(c.number == std::to_string(i + 1));
-        }
-        CHECK(L.chevron.x >= L.cells.back().frame.right());
-        // The body band is the same height for every shape.
-        CHECK(std::fabs(L.glass.body.height - m.barHeight) < 0.05f);
-        CHECK(L.glass.bounds.bottom() <= L.size.height);
+        const auto bar = layoutCandidates(model);
+        // The body band is the same height for every shape, and the row stands in it.
+        CHECK(std::fabs(bar.glass.body.height - glassHeight(model.size)) < 0.05f);
+        CHECK(bar.glass.bounds.bottom() <= bar.size.height);
+        for (const auto &c : bar.list.cells) CHECK(outlineContains(bar.glass, {c.frame.midX(), c.frame.midY()}));
         // Both cats, 米米莫 at the left end and 莫莫 at the right.
-        CHECK(L.cats.size() == 2 && L.cats[0].cat == Cat::Mimimo && L.cats[1].cat == Cat::Momo);
-        CHECK(L.cats[0].anchor.x < L.glass.bounds.midX() && L.cats[1].anchor.x > L.glass.bounds.midX());
+        CHECK(bar.cats.size() == 2 && bar.cats[0].cat == Cat::Mimimo && bar.cats[1].cat == Cat::Momo);
+        CHECK(bar.cats[0].anchor.x < bar.glass.bounds.midX() && bar.cats[1].anchor.x > bar.glass.bounds.midX());
+        // Opening the panel does not move the glass's corner, and 米米莫 keeps his seat.
+        auto open = sample(true);
+        open.shape = shape;
+        const auto panel = layoutCandidates(open);
+        CHECK(std::fabs(panel.anchorX - bar.anchorX) < 0.01f);
+        CHECK(std::fabs(panel.glass.bounds.x - bar.glass.bounds.x) < 0.01f);
+        for (const auto &c : panel.list.cells) CHECK(outlineContains(panel.glass, {c.frame.midX(), c.frame.midY()}));
+        if (shape == GlassShape::Capsule)
+            CHECK(std::fabs(panel.cats[0].frame.x - bar.cats[0].frame.x) < 0.01f &&
+                  std::fabs(panel.cats[0].frame.y - bar.cats[0].frame.y) < 0.3f);
     }
+}
+
+void testPaper() {
+    for (bool open : {false, true}) {
+        const auto model = paperSample(open);
+        const auto L = layoutCandidates(model);
+        CHECK(L.cats.empty() && !L.ornament);
+        CHECK(L.ground.width == model.list.size.width && L.ground.height == model.list.size.height);
+        CHECK(L.picture && L.pictureBeside);
+        if (!L.picture) continue;
+        // The picture stays inside the frame and clear of the words.
+        CHECK(L.picture->right() <= L.ground.right() - 1 && L.picture->y >= L.ground.y + 1 && L.picture->bottom() <= L.ground.bottom() - 1);
+        for (const auto &c : L.list.cells) CHECK(!c.frame.intersects(*L.picture));
+        const auto scene = buildScene(L, model, makePaperTheme(Appearance::Light, false));
+        CHECK(count(scene, DrawCommand::Kind::Picture) == 1 && count(scene, DrawCommand::Kind::Image) == 0);
+    }
+    const auto outline = steppedOutline({10, 10, 100, 40});
+    CHECK(!outlineContains(outline, {11, 11}) && outlineContains(outline, {15, 11}) && outlineContains(outline, {11, 15}));
+    // 俐方體 stands on whole multiples of 12 device pixels at every display scale.
+    for (float scale : {1.0f, 1.25f, 1.5f, 2.0f})
+        for (auto size : {CandidateTextSize::Small, CandidateTextSize::Standard, CandidateTextSize::Large}) {
+            const float pixels = CandidateType::of(true, true, size, scale).text.size * scale / 12;
+            CHECK(pixels >= 1 && std::fabs(pixels - std::round(pixels)) < 1e-4f);
+        }
 }
 
 // The edge's height at x, from the drawn outline.
@@ -168,17 +205,13 @@ void testCatsSeat() {
     // On a short bar or a long one, collapsed or expanded, every cat shown sits
     // on the glass's top edge inside the window, and no paw reaches a
     // candidate or the expand arrow.
-    FixedMeasurer measurer;
-    const auto all = sample().candidates;
     for (auto shape : {GlassShape::Capsule, GlassShape::Wave, GlassShape::Cloud}) {
-        for (std::size_t n : {std::size_t(1), std::size_t(2), std::size_t(3), std::size_t(8)}) {
+        for (std::size_t n : {std::size_t(1), std::size_t(2), std::size_t(3), std::size_t(7)}) {
             for (bool expanded : {false, true}) {
-                CandidateViewModel model;
-                model.candidates.assign(all.begin(), all.begin() + static_cast<long>(n));
-                model.japanese.assign(n, false);
+                auto model = sample();
+                model.list = listOf({kWords.begin(), kWords.begin() + static_cast<std::ptrdiff_t>(n)}, expanded);
                 model.shape = shape;
-                model.expanded = expanded;
-                const auto L = layoutCandidates(model, measurer);
+                const auto L = layoutCandidates(model);
                 // 莫莫 is always there: five clicks on her switch the script.
                 CHECK(!L.cats.empty() && L.cats.back().cat == Cat::Momo);
                 if (n >= 3) CHECK(L.cats.size() == 2);
@@ -190,12 +223,12 @@ void testCatsSeat() {
                     CHECK(cat.anchor.y >= edgeAt(L, cat.anchor.x) - 0.3f);
                     CHECK(cat.anchor.y - edgeAt(L, cat.anchor.x) <= 4.5f);
                     for (int i = 0; i < cat.sprite->pawCount; ++i) {
-                        for (const auto &c : L.cells) CHECK(!cat.paw(i).intersects(c.pill));
-                        CHECK(!cat.paw(i).intersects(L.chevron.inset(5, 8)));
+                        for (const auto &c : L.list.cells) CHECK(!cat.paw(i).intersects(c.frame));
+                        CHECK(!cat.paw(i).intersects(L.list.arrow->inset(9, 15)));
                     }
                 }
                 if (L.cats.size() == 2) CHECK(L.cats[0].body().right() < L.cats[1].body().x);
-                if (shape == GlassShape::Cloud) {
+                if (L.shape == GlassShape::Cloud && !expanded) {
                     // The bumps are still there, right of his eyes.
                     float top = L.glass.body.y;
                     for (const auto &p : L.glass.polygon) top = std::min(top, p.y);
@@ -206,230 +239,35 @@ void testCatsSeat() {
     }
 }
 
-void testJapaneseNeverWraps() {
-    // Regression: a two-character Japanese candidate was squeezed into a
-    // column one character wide. Its cell must hold the full natural width.
-    FixedMeasurer measurer;
-    CandidateViewModel model;
-    model.candidates = {"蘇軾", "すし", "寿司"};
-    model.japanese = {false, true, true};
-    const auto L = layoutCandidates(model, measurer);
-    const auto &m = L.metrics;
-    const float natural = measurer.measure("すし", m.font, true);
-    CHECK(std::fabs(L.cells[1].textWidth - std::ceil(natural)) < 0.01f);
-    CHECK(!L.cells[1].truncated);
-    CHECK(L.cells[1].japanese && !L.cells[1].paw.empty());
-    CHECK(L.cells[1].paw.x >= L.cells[1].textX + L.cells[1].textWidth);
-    CHECK(L.cells[1].paw.right() <= L.cells[1].frame.right() - m.cellPad + 0.01f);
-    // Same text without the marker is exactly the marker narrower.
-    const float plain = L.cells[0].frame.width;
-    CHECK(std::fabs(L.cells[2].frame.width - plain - (m.pawGap + std::round(m.font * m.pawRatio))) < 0.01f);
-    CHECK(std::fabs(L.cells[1].paw.width - std::round(m.font * 0.45f)) < 0.01f);   // DESIGN.md §4
-}
-
-void testEllipsis() {
-    FixedMeasurer measurer;
-    std::string longText;
-    for (int i = 0; i < 60; ++i) longText += "長";
-    longText += "すし";
-    const auto e = ellipsizeMiddle(longText, 200, 15, true, measurer);
-    CHECK(e.find("\xE2\x80\xA6") != std::string::npos);
-    CHECK(validUtf8(e));
-    CHECK(measurer.measure(e, 15, true) <= 200);
-    CHECK(e.rfind("\xE3\x81\x99\xE3\x81\x97") == e.size() - 6); // keeps the tail "すし"
-    CHECK(ellipsizeMiddle("短", 200, 15, true, measurer) == "短");
-
-    CandidateViewModel model;
-    model.candidates = {longText, "你好", longText, "我"};
-    model.japanese = {true, false, false, false};
-    LayoutLimits limits;
-    limits.maxWidth = 700;
-    const auto L = layoutCandidates(model, measurer, limits);
-    CHECK(L.cells[0].truncated && L.cells[2].truncated);
-    CHECK(!L.cells[1].truncated && !L.cells[3].truncated);
-    CHECK(L.size.width <= limits.maxWidth + 0.5f);
-    for (const auto &c : L.cells) CHECK(validUtf8(c.text));
-    // One candidate takes at most longCandidateMax, however wide the screen.
-    limits.maxWidth = 1920;
-    const auto wide = layoutCandidates(model, measurer, limits);
-    CHECK(wide.cells[0].truncated && wide.cells[0].textWidth <= wide.metrics.longCandidateMax + 0.5f);
-    CHECK(wide.cells[0].textWidth > wide.metrics.longCandidateMax - 20);
-    CHECK(wide.size.width < 1200);
-
-    // A flag, a kana with a combining voicing mark and a variation selector
-    // are never cut apart.
-    const std::string flag = "\xF0\x9F\x87\xAB\xF0\x9F\x87\xB7";       // regional indicators F, R
-    for (float width : {40.0f, 62.0f, 78.0f, 92.0f, 110.0f}) {
-        const auto cut = ellipsizeMiddle("長長" + flag + "長長長長", width, 15, true, measurer);
-        CHECK(validUtf8(cut));
-        CHECK(cut.find("\xF0\x9F\x87\xAB") == std::string::npos || cut.find(flag) != std::string::npos);
-        CHECK(cut.find("\xF0\x9F\x87\xB7") == std::string::npos || cut.find(flag) != std::string::npos);
-        const auto kana = ellipsizeMiddle("長長長長長か\xE3\x82\x99長\xEF\xB8\x8F", width, 15, true, measurer);
-        const auto dots = kana.find("\xE2\x80\xA6");
-        CHECK(dots != std::string::npos);
-        // Neither mark directly follows the ellipsis.
-        CHECK(kana.compare(dots + 3, 3, "\xE3\x82\x99") != 0 && kana.compare(dots + 3, 3, "\xEF\xB8\x8F") != 0);
-    }
-}
-
-void testNarrowScreen() {
-    // A short desktop work area cannot hold eight four-character candidates
-    // whole. Every cell keeps its first character and the window still fits.
-    FixedMeasurer measurer;
-    CandidateViewModel model;
-    for (const char *lead : {"你", "我", "他", "她", "它", "牠", "祂", "您"}) model.candidates.push_back(std::string(lead) + "好嗎啊");
-    model.japanese.assign(8, false);
-    LayoutLimits limits;
-    limits.maxWidth = 690;
-    const auto L = layoutCandidates(model, measurer, limits);
-    CHECK(L.cells.size() == 8);
-    CHECK(L.cells.back().truncated);
-    CHECK(L.cells.back().text == "您\xE2\x80\xA6");
-    CHECK(L.size.width <= limits.maxWidth + 0.5f);
-    // With more room at least the first candidate comes back whole.
-    limits.maxWidth = 720;
-    const auto roomier = layoutCandidates(model, measurer, limits);
-    CHECK(!roomier.cells[0].truncated);
-    CHECK(roomier.cells[7].text == "您\xE2\x80\xA6");
-    CHECK(roomier.size.width <= limits.maxWidth + 0.5f);
-    // At 1000 nothing is cut.
-    limits.maxWidth = 1000;
-    for (const auto &c : layoutCandidates(model, measurer, limits).cells) CHECK(!c.truncated);
-    // When there is no room for the full page, the compact bar keeps the
-    // highlighted candidate with its original number. Expand still opens all.
-    for (const float width : {520.0f, 240.0f}) {
-        limits.maxWidth = width;
-        model.expanded = false;
-        model.highlighted = 7;
-        const auto tight = layoutCandidates(model, measurer, limits);
-        CHECK(!tight.cells.empty() && tight.cells.size() < model.candidates.size());
-        CHECK(tight.size.width <= limits.maxWidth + 0.5f);
-        CHECK(tight.cells.back().index == 7 && tight.cells.back().number == "8");
-        CHECK(tight.cells.back().text != "\xE2\x80\xA6");
-        CHECK(hitTest(tight, {tight.cells.back().frame.midX(), tight.cells.back().frame.midY()}).index == 7);
-        CHECK(hitTest(tight, {tight.chevron.midX(), tight.chevron.midY()}).kind == HitKind::Expand);
-        model.expanded = true;
-        model.lastPage = true;
-        const auto expanded = layoutCandidates(model, measurer, limits);
-        CHECK(expanded.cells.size() == model.candidates.size());
-        CHECK(expanded.size.width <= limits.maxWidth + 0.5f);
-        CHECK(!expanded.nextPage.intersects(expanded.chevron));
-    }
-}
-
-void testExpandedAndPaging() {
-    FixedMeasurer measurer;
-    auto model = sample();
-    model.expanded = true;
-    model.page = 1;
-    model.lastPage = false;
-    model.preedit = "nihao";
-    model.modeLabel = "拼 · 繁";
-    const auto L = layoutCandidates(model, measurer);
-    CHECK(L.expanded && L.chevronUp);
-    CHECK(L.canPrev && L.canNext);
-    CHECK(L.pageLabel == "2");
-    CHECK(L.cells.size() == model.candidates.size());
-    for (std::size_t i = 0; i < L.cells.size(); ++i) {
-        CHECK(outlineContains(L.glass, {L.cells[i].frame.midX(), L.cells[i].frame.midY()}));
-        CHECK(L.cells[i].frame.bottom() <= L.prevPage.y);
-        for (std::size_t j = i + 1; j < L.cells.size(); ++j) {
-            const auto &a = L.cells[i].frame, &b = L.cells[j].frame;
-            const bool overlap = a.x < b.right() - 0.01f && b.x < a.right() - 0.01f && a.y < b.bottom() - 0.01f && b.y < a.bottom() - 0.01f;
-            CHECK(!overlap);
-        }
-    }
-    CHECK(hitTest(L, {L.nextPage.midX(), L.nextPage.midY()}).kind == HitKind::NextPage);
-    CHECK(hitTest(L, {L.prevPage.midX(), L.prevPage.midY()}).kind == HitKind::PrevPage);
-    model.page = 0;
-    model.lastPage = true;
-    const auto first = layoutCandidates(model, measurer);
-    CHECK(!first.canPrev && !first.canNext);
-    CHECK(hitTest(first, {first.nextPage.midX(), first.nextPage.midY()}).kind == HitKind::None);
-    CHECK(hitTest(first, {first.prevPage.midX(), first.prevPage.midY()}).kind == HitKind::None);
-
-    for (auto shape : {GlassShape::Capsule, GlassShape::Wave, GlassShape::Cloud}) {
-        // Opening the panel does not move the glass or the cats: same anchor,
-        // same left edge, same top edge (the swell and bumps keep their size).
-        model.shape = shape;
-        model.expanded = false;
-        const auto bar = layoutCandidates(model, measurer);
-        model.expanded = true;
-        const auto panel = layoutCandidates(model, measurer);
-        CHECK(std::fabs(panel.anchorX - bar.anchorX) < 0.01f);
-        CHECK(std::fabs(panel.glass.bounds.x - bar.glass.bounds.x) < 0.01f);
-        CHECK(std::fabs(panel.glass.bounds.y - bar.glass.bounds.y) < 0.01f);
-        CHECK(std::fabs(panel.glass.body.y - bar.glass.body.y) < 0.01f);
-        if (shape == GlassShape::Capsule)
-            CHECK(std::fabs(panel.cats[0].frame.x - bar.cats[0].frame.x) < 0.01f &&
-                  std::fabs(panel.cats[0].frame.y - bar.cats[0].frame.y) < 0.3f);
-    }
-
-    // A sentence the collapsed bar shows whole is whole in the panel too.
-    CandidateViewModel longModel;
-    longModel.candidates = {"今天天氣很好我想去河邊散步然後吃壽司", "今天", "金天", "今"};
-    longModel.japanese.assign(4, false);
-    const auto shown = layoutCandidates(longModel, measurer);
-    CHECK(!shown.cells[0].truncated);
-    longModel.expanded = true;
-    const auto opened = layoutCandidates(longModel, measurer);
-    CHECK(!opened.cells[0].truncated && opened.cells[0].text == longModel.candidates[0]);
-    CHECK(opened.glass.bounds.width > opened.metrics.panelMinWidth);
-    CHECK(opened.glass.bounds.width <= opened.metrics.panelMaxWidth + 0.01f);
-    // Past the panel's maximum it is cut, and the panel stops growing.
-    longModel.candidates[0] += longModel.candidates[0] + longModel.candidates[0];
-    const auto capped = layoutCandidates(longModel, measurer);
-    CHECK(capped.cells[0].truncated);
-    CHECK(std::fabs(capped.glass.bounds.width - capped.metrics.panelMaxWidth) < 0.01f);
-}
-
-void testTextSizes() {
-    FixedMeasurer measurer;
-    auto model = sample();
-    const LayoutLimits limits{240};
-    float previousFont = 0;
-    for (const auto size : {CandidateTextSize::Small, CandidateTextSize::Standard, CandidateTextSize::Large}) {
-        const auto metrics = Metrics::forTextSize(size);
-        CHECK(metrics.font > previousFont);
-        previousFont = metrics.font;
-        for (const bool expanded : {false, true}) {
-            model.expanded = expanded;
-            const auto layout = layoutCandidates(model, measurer, limits, metrics);
-            CHECK(layout.size.width <= limits.maxWidth + 0.5f);
-            CHECK(!layout.cells.empty() && layout.cells.front().index == 0);
-            CHECK(layout.cells.front().pill.height >= metrics.font + 4);
-        }
-    }
-}
-
 void testHitTesting() {
-    FixedMeasurer measurer;
-    const auto model = sample();
-    const auto L = layoutCandidates(model, measurer);
-    for (const auto &c : L.cells) {
+    const auto L = layoutCandidates(sample());
+    for (const auto &c : L.list.cells) {
         const auto hit = hitTest(L, {c.frame.midX(), c.frame.midY()});
-        CHECK(hit.kind == HitKind::Candidate && hit.index == c.index);
+        CHECK(hit.kind == HitKind::Candidate && hit.index == c.item);
     }
-    CHECK(hitTest(L, {L.chevron.midX(), L.chevron.midY()}).kind == HitKind::Expand);
+    CHECK(hitTest(L, {L.list.arrow->midX(), L.list.arrow->midY()}).kind == HitKind::Arrow);
     CHECK(hitTest(L, {L.cats[0].touch().midX(), L.cats[0].touch().midY()}).kind == HitKind::Mimimo);
     CHECK(hitTest(L, {L.cats[1].touch().midX(), L.cats[1].touch().midY()}).kind == HitKind::Momo);
     // A paw over the glass is not a cat to click.
     CHECK(hitTest(L, {L.cats[0].paw(0).midX(), L.cats[0].anchor.y + 0.5f}).kind != HitKind::Mimimo);
     CHECK(hitTest(L, {1, 1}).kind == HitKind::None);
+    const auto panel = layoutCandidates(sample(true));
+    for (std::size_t i = 0; i < panel.list.tabs.size(); ++i) {
+        const auto hit = hitTest(panel, {panel.list.tabs[i].frame.midX(), panel.list.tabs[i].frame.midY()});
+        CHECK(hit.kind == HitKind::Tab && hit.index == i);
+    }
 }
 
 // FINAL.md §4.2 乙: while 米米莫 walks on your window's top edge only 莫莫 sits on the glass, and the
 // glass itself does not move or change size when he leaves or comes back.
 void testDeskSeat() {
-    FixedMeasurer measurer;
     for (auto shape : {GlassShape::Capsule, GlassShape::Wave, GlassShape::Cloud})
         for (bool expanded : {false, true}) {
-            auto model = sample();
+            auto model = sample(expanded);
             model.shape = shape;
-            model.expanded = expanded;
-            const auto both = layoutCandidates(model, measurer);
+            const auto both = layoutCandidates(model);
             model.seated = 2;
-            const auto L = layoutCandidates(model, measurer);
+            const auto L = layoutCandidates(model);
             CHECK(both.cats.size() == 2);
             CHECK(L.cats.size() == 1 && L.cats[0].cat == Cat::Momo);
             if (L.cats.size() != 1 || both.cats.size() != 2) continue;
@@ -439,22 +277,11 @@ void testDeskSeat() {
             CHECK(hitTest(L, {L.cats[0].touch().midX(), L.cats[0].touch().midY()}).kind == HitKind::Momo);
             CHECK(hitTest(L, {both.cats[0].touch().midX(), both.cats[0].touch().midY()}).kind != HitKind::Mimimo);
             model.seated = 0;
-            CHECK(layoutCandidates(model, measurer).cats.empty());
+            CHECK(layoutCandidates(model).cats.empty());
         }
 }
 
-void testZhuyinNumbersAndContrast() {
-    FixedMeasurer measurer;
-    auto model = sample();
-    model.shiftNumbers = true;
-    model.decorations = false;
-    const auto L = layoutCandidates(model, measurer);
-    CHECK(L.cells[0].number == "\xE2\x87\xA7" "1");
-    CHECK(L.cats.empty());
-    const auto first = hitTest(L, {L.cells[0].frame.midX(), L.cells[0].frame.midY()});
-    CHECK(first.kind == HitKind::Candidate && first.index == 0);
-    const auto third = hitTest(L, {L.cells[2].frame.midX(), L.cells[2].frame.midY()});
-    CHECK(third.kind == HitKind::Candidate && third.index == 2);
+void testThemes() {
     // Selection colours follow Sources/GlassShapes.swift.
     const auto graphite = makeTheme(Appearance::Dark, Palette::Graphite, true, false);
     CHECK(std::fabs(graphite.pillTop.r - Color::rgb(0x7E848D).r) < 1e-4f && std::fabs(graphite.pillBottom.b - Color::rgb(0x666C75).b) < 1e-4f);
@@ -487,12 +314,6 @@ void testZhuyinNumbersAndContrast() {
     }
 }
 
-std::size_t count(const Scene &scene, DrawCommand::Kind kind) {
-    std::size_t n = 0;
-    for (const auto &c : scene.commands) n += c.kind == kind;
-    return n;
-}
-
 const DrawCommand *findText(const Scene &scene, const std::string &text) {
     for (const auto &c : scene.commands)
         if (c.kind == DrawCommand::Kind::Text && c.text == text) return &c;
@@ -500,16 +321,13 @@ const DrawCommand *findText(const Scene &scene, const std::string &text) {
 }
 
 void testScene() {
-    FixedMeasurer measurer;
-    auto model = sample();
-    model.highlighted = 2;
-    model.hovered = 4;
     for (auto shape : {GlassShape::Capsule, GlassShape::Wave, GlassShape::Cloud}) {
         for (bool expanded : {false, true}) {
             for (auto appearance : {Appearance::Light, Appearance::Dark}) {
+                auto model = sample(expanded, 2);
+                model.hovered = 4;
                 model.shape = shape;
-                model.expanded = expanded;
-                const auto L = layoutCandidates(model, measurer);
+                const auto L = layoutCandidates(model);
                 const auto scene = buildScene(L, model, makeTheme(appearance, Palette::Rose, true, false));
                 CHECK(!scene.commands.empty() && scene.commands.front().kind == DrawCommand::Kind::Shadow);
                 int depth = 0;
@@ -553,27 +371,26 @@ void testScene() {
                 CHECK(count(scene, DrawCommand::Kind::PushClipOut) == 1 && count(scene, DrawCommand::Kind::PushClipOvals) == 2);
                 // Two under the glass, one under the selected pill.
                 CHECK(count(scene, DrawCommand::Kind::Shadow) == 3);
-                // One selected pill and one hover wash.
-                CHECK(count(scene, DrawCommand::Kind::FillRoundRect) == 2);
-                for (std::size_t i = 0; i < model.candidates.size(); ++i) {
-                    const auto *text = findText(scene, model.candidates[i]);
+                // The selected pill, the hover wash, and the line under the chosen tab.
+                CHECK(count(scene, DrawCommand::Kind::FillRoundRect) == (expanded ? 3u : 2u));
+                for (const auto &cell : L.list.cells) {
+                    const auto *text = findText(scene, cell.text);
                     CHECK(text != nullptr);
-                    if (text) CHECK(text->medium == (i == model.highlighted) && text->size == L.metrics.font);
+                    if (text) CHECK(text->face == (cell.selected ? model.type.strong : model.type.text));
                 }
-                CHECK((findText(scene, "1") != nullptr) && (findText(scene, "8") != nullptr));
+                CHECK(findText(scene, "1") != nullptr && findText(scene, "7") != nullptr);
             }
         }
     }
-    model.expanded = false;
-    model.shape = GlassShape::Capsule;
+    auto model = sample(false, 2);
     // Transparency off: one flat fill, no rim, nothing blurred but the shadow; the only clip is the paw shadows'.
-    const auto L = layoutCandidates(model, measurer);
+    const auto L = layoutCandidates(model);
     const auto flat = buildScene(L, model, makeTheme(Appearance::Light, Palette::Rose, false, false));
     CHECK(count(flat, DrawCommand::Kind::PushClip) == 1);
     for (const auto &c : flat.commands) CHECK(c.kind != DrawCommand::Kind::Image || c.blur == 0);
     // High contrast: no shadow, no cats.
     model.decorations = false;
-    const auto hcLayout = layoutCandidates(model, measurer);
+    const auto hcLayout = layoutCandidates(model);
     const auto hc = buildScene(hcLayout, model,
                                makeTheme(Appearance::Dark, Palette::Rose, true, true, Color::rgb(0x000000), Color::rgb(0xFFFFFF),
                                          Color::rgb(0x1AEBFF), Color::rgb(0x000000), Color::rgb(0x808080)));
@@ -581,36 +398,20 @@ void testScene() {
     CHECK(count(hc, DrawCommand::Kind::StrokePath) == 1);   // the border
     // A pressed candidate gets its own wash.
     model.decorations = true;
-    model.hovered.reset();
     model.pressed = 5;
     const auto pressed = buildScene(L, model, makeTheme(Appearance::Light, Palette::Rose, true, false));
     CHECK(count(pressed, DrawCommand::Kind::FillRoundRect) == 2);
-    // It is the pill at 0.95, about the same centre.
-    bool shrunk = false;
-    for (const auto &c : pressed.commands) {
-        if (c.kind != DrawCommand::Kind::FillRoundRect) continue;
-        const auto &pill = L.cells[5].pill;
-        if (std::fabs(c.rect.width - pill.width * 0.95f) < 0.01f && std::fabs(c.rect.midX() - pill.midX()) < 0.01f &&
-            std::fabs(c.rect.height - pill.height * 0.95f) < 0.01f)
-            shrunk = true;
-    }
-    CHECK(shrunk);
-    model.pressed = model.highlighted;
-    const auto selectedPress = buildScene(L, model, makeTheme(Appearance::Light, Palette::Rose, true, false));
-    for (const auto &c : selectedPress.commands) {
-        if (c.kind != DrawCommand::Kind::FillRoundRect) continue;
-        const auto &pill = L.cells[model.highlighted].pill;
-        CHECK(std::fabs(c.rect.width - pill.width * 0.95f) < 0.01f && std::fabs(c.rect.midX() - pill.midX()) < 0.01f);
-    }
-    CHECK(count(selectedPress, DrawCommand::Kind::FillRoundRect) == 1);
+    // Half way through opening, the words are faded inside a clip that closes again.
+    auto opening = paperSample(true);
+    opening.motion = {ListChange::Open, 0.5f, 40, {}, false};
+    const auto unrolling = buildScene(layoutCandidates(opening), opening, makePaperTheme(Appearance::Dark, false));
+    CHECK(count(unrolling, DrawCommand::Kind::PushClipRect) == count(unrolling, DrawCommand::Kind::PopClip));
+    CHECK(unrolling.commands.front().kind == DrawCommand::Kind::PushClipRect);
 }
 
 void testSvg() {
-    FixedMeasurer measurer;
-    auto model = sample();
-    model.highlighted = 2;
-    const auto L = layoutCandidates(model, measurer);
-    const auto scene = buildScene(L, model, makeTheme(Appearance::Light, Palette::Rose, true, false));
+    const auto model = sample(false, 2);
+    const auto scene = buildScene(layoutCandidates(model), model, makeTheme(Appearance::Light, Palette::Rose, true, false));
     const auto svg = renderSvg(scene, SvgAssets{});
     CHECK(svg.find("<svg") == 0);
     CHECK(svg.find("linearGradient") != std::string::npos);
@@ -624,8 +425,7 @@ void testSvg() {
 }
 
 void testPlacement() {
-    FixedMeasurer measurer;
-    const auto L = layoutCandidates(sample(), measurer);
+    const auto L = layoutCandidates(sample());
     const PixelRect work{0, 0, 1920, 1040};
     for (float scale : {1.0f, 1.5f, 2.0f}) {
         const auto px = [scale](float v) { return static_cast<long>(std::lround(v * scale)); };
@@ -717,7 +517,7 @@ LocalDate date(const std::string &text) {
 void testFestivals() {
     const std::string root = repoRoot();
     std::string error;
-    const auto fixture = parseFestivalManifest(readFile(root + "Android/app/src/test/resources/festivals/fixture.json"), &error);
+    const auto fixture = parseFestivalManifest(readFile(root + "Windows/UI/tests/festivals/fixture.json"), &error);
     CHECK(fixture.themes.size() == 4 && fixture.leadDays == 7 && !error.empty());
     CHECK(fixture.themes.size() == 4 && fixture.themes[0].id == "alpha" && fixture.themes[1].id == "beta" &&
           fixture.themes[2].id == "gamma" && fixture.themes[3].id == "delta");
@@ -751,7 +551,7 @@ void testFestivals() {
     // Every day of 2026-2030 against the file the Swift tests write.
     const auto shipped = parseFestivalManifest(readFile(root + "Windows/UI/Assets/festivals/festivals.json"));
     CHECK(shipped.themes.size() == 24);
-    std::ifstream lines(root + "Android/app/src/test/resources/festivals/worn-2026-2030.txt");
+    std::ifstream lines(root + "Windows/UI/tests/festivals/worn-2026-2030.txt");
     std::string line;
     std::getline(lines, line);
     FestivalWardrobe some;
@@ -778,18 +578,17 @@ void testFestivals() {
         CHECK(art != nullptr && art->rightWidth > 0);
         if (!art) continue;
         for (auto shape : {GlassShape::Capsule, GlassShape::Wave, GlassShape::Cloud}) {
-            FixedMeasurer measurer;
-            auto model = sample();
+                    auto model = sample();
             model.shape = shape;
             model.festival = art;
-            const auto L = layoutCandidates(model, measurer);
-            CHECK(L.dressed && L.cats.size() == 2 && L.ornament && L.ornament->x > L.chevron.midX() && L.ornament->right() <= L.size.width);
+            const auto L = layoutCandidates(model);
+            CHECK(L.dressed && L.cats.size() == 2 && L.ornament && L.ornament->x > L.list.arrow->midX() && L.ornament->right() <= L.size.width);
             model.seated = 2;  // 米米莫 is out on the desk: the dressed 莫莫 alone
-            const auto alone = layoutCandidates(model, measurer);
+            const auto alone = layoutCandidates(model);
             CHECK(alone.dressed && alone.cats.size() == 1 && alone.cats[0].cat == Cat::Momo);
             model.seated = 3;
             model.decorations = false;  // high contrast: no cats, no ornaments
-            const auto plain = layoutCandidates(model, measurer);
+            const auto plain = layoutCandidates(model);
             CHECK(!plain.dressed && !plain.ornament);
         }
     }
@@ -818,9 +617,8 @@ void testFestivals() {
     CHECK(contrast.pillBottom.r == before);
 
     // The cats' pictures reach the snapshot by name.
-    FixedMeasurer measurer;
     const auto model = sample();
-    const auto L = layoutCandidates(model, measurer);
+    const auto L = layoutCandidates(model);
     SvgAssets assets;
     assets.mimimo = "mimimo.png";
     assets.momo = "momo.png";
@@ -831,16 +629,12 @@ void testFestivals() {
 
 int main() {
     testShapes();
-    testCollapsed();
+    testGlass();
+    testPaper();
     testCatsSeat();
-    testJapaneseNeverWraps();
-    testEllipsis();
-    testNarrowScreen();
-    testTextSizes();
-    testExpandedAndPaging();
     testHitTesting();
     testDeskSeat();
-    testZhuyinNumbersAndContrast();
+    testThemes();
     testScene();
     testSvg();
     testPlacement();

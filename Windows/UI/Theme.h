@@ -1,5 +1,5 @@
 #pragma once
-// Colour tokens of docs/DESIGN.md §3–§5 for the candidate window.
+// Colour tokens of docs/DESIGN.md §3–§5 for the candidate window: 字景's paper and the glass.
 #include <cstdint>
 #include <string_view>
 
@@ -27,7 +27,10 @@ struct Theme {
     bool opaque = false;         // transparency off or high contrast: flat fill, no rim, no caustic
     bool highContrast = false;   // system colours, no decoration
 
-    Color shadow;                // soft drop shadow under the glass
+    float border = 1;            // the paper's ink frame
+    Color accent;                // the line under the chosen tab
+
+    Color shadow;                // soft drop shadow under the window
     float shadowBlur = 12, shadowOffsetY = 5;
     Color keyShadow;             // tight shadow that lifts the bar off a white page
     float keyShadowBlur = 3, keyShadowOffsetY = 1;
@@ -45,7 +48,7 @@ struct Theme {
     int causticCount = 6;
     float causticOpacity = 0.8f;
     float spillOpacity = 0;      // the caustic's colours on the lower half of the body
-    Color separator;             // header rule in the expanded panel
+    Color separator;             // the thin rules: beside the tones, the picture and the scroll bar
 
     Color text, secondaryText, number, disabledText;
     Color pillTop, pillBottom, pillText;
@@ -58,6 +61,9 @@ struct Theme {
     Color contactShadow;         // under the cats' paws on the glass
 };
 
+// 字景. High contrast uses the system's colours and a 2 DIP frame.
+Theme makePaperTheme(Appearance appearance, bool highContrast, Color systemWindow = {}, Color systemText = {},
+                     Color systemHighlight = {}, Color systemHighlightText = {}, Color systemGrayText = {});
 Theme makeTheme(Appearance appearance, Palette palette, bool transparencyEnabled, bool highContrast,
                 Color systemWindow = {}, Color systemText = {}, Color systemHighlight = {},
                 Color systemHighlightText = {}, Color systemGrayText = {});

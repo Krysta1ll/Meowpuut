@@ -9,7 +9,7 @@
 #   bash scripts/windows-vm.sh run <command…>             cmd.exe in the guest; exit code passes through
 #   bash scripts/windows-vm.sh deploy        .build/windows-check/mingw and the lexicon to C:\meow\preview
 #   bash scripts/windows-vm.sh show <name> <preview options…>   preview in a fixed state, PNG around the caret
-#   bash scripts/windows-vm.sh shots         three shapes, light and dark, collapsed and expanded
+#   bash scripts/windows-vm.sh shots         字景 and the three glass shapes, light and dark, closed and open
 #   bash scripts/windows-vm.sh scale <100|125|150|175|200>      display scale; restarts Windows
 #   bash scripts/windows-vm.sh shot <file.png>                  the whole screen (also: screen)
 #   bash scripts/windows-vm.sh desktop '<command line>'         start a program on the signed-in desktop, elevated
@@ -219,14 +219,16 @@ im.crop((max(0, x - int(90 * s)), max(0, y - int(50 * s)), min(im.width, x + int
   echo "$SHOTS/$name.png"
 }
 
-SUSHI='蘇軾,素食,速食,宿舍,訴說,塑身,素什,ja:寿司'
+SUSHI='蘇軾,素食,速食,宿舍,訴說,塑身,ja:寿司,素什,蘇,素,速,宿,訴,塑,俗,酥,肅,粟,溯,夙'
 cmd_shots() {
   local scale shape tone; scale=$(guest_scale)
-  for shape in capsule wave cloud; do
-    for tone in light dark; do
-      cmd_show "$scale-$tone-$shape" --shape $shape --tone $tone --candidates "$SUSHI" --preedit sushi
-      cmd_show "$scale-$tone-$shape-expanded" --shape $shape --tone $tone --candidates "$SUSHI" --preedit sushi \
-        --expanded --highlight 7 --page 1 --more
+  for tone in light dark; do
+    cmd_show "$scale-$tone-paper" --skin paper --tone $tone --candidates "$SUSHI" --preedit sushi
+    cmd_show "$scale-$tone-paper-open" --skin paper --tone $tone --candidates "$SUSHI" --preedit sushi --expanded
+    cmd_show "$scale-$tone-paper-pixel" --skin paper --pixel --tone $tone --candidates "$SUSHI" --preedit sushi
+    for shape in capsule wave cloud; do
+      cmd_show "$scale-$tone-$shape" --skin glass --shape $shape --tone $tone --candidates "$SUSHI" --preedit sushi
+      cmd_show "$scale-$tone-$shape-open" --skin glass --shape $shape --tone $tone --candidates "$SUSHI" --preedit sushi --expanded
     done
   done
 }

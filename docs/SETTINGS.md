@@ -56,7 +56,7 @@ macOS 版喵撲的輸入法設定存在一個 JSON 檔，供另一個配套 app 
 
 `activityStats` 關閉（預設）時，喵撲貓窩不偵測前景 App、不計時，也不碰 `Activity.bin`（桌面貓本身仍會看系統閒置時間判斷你在不在，不記錄）。開啟後它在同一個資料夾的 `Activity.bin`（鎖檔 `Activity.lock`，固定 12,824 位元組）累計「哪一天 × 哪一類 × 幾分鐘」與時段，不存 App 名稱、bundle id、視窗標題、網址或時間點；寫檔分批（約每 5 分鐘，以及關掉開關、睡眠、結束時），規則同 `PetJournal.bin`（鎖、讀、加上增量、合併、寫暫存檔、改名）。`activityPaused` 開啟或 App 在 `activityHidden` 裡時不計時。清除：喵撲貓窩選單的「清除時間紀錄」（提高紀錄的 epoch，舊副本不會把分鐘數帶回來）。
 
-`candidateSkin` 由配套 app 寫：使用者在鍵盤衣櫥穿上的皮膚（`Companion.json` 的 `skin`）是 `glyph`（字景）時寫 `glyph`，穿其他皮膚時寫 `glass`；配套 app 啟動時也對一次（值相同就不寫、不發通知）。輸入法只讀、從不寫這個鍵，收到設定變更通知後下一次顯示候選窗就換上（正在顯示的窗也會換）。Windows 對應 `HKCU\Software\Meowpuut` 的 DWORD `CandidateSkin`（0＝玻璃，預設；1＝字景），由同一個配套 app 寫、文字服務讀。字景的候選窗畫法見 `design-preview/pc/FINAL.md` §3；它畫的地方是 App 此刻的地方（旅程距離＝`PetJournal.bin` 的累計字數），深淺由 `candidateTone`（色調）決定（`system` 跟著系統外觀），並跟著系統的「增加對比」「降低透明度」（安全畫法）與「減少動態」（靜止）。
+`candidateSkin` 由配套 app 寫：使用者在鍵盤衣櫥穿上的皮膚（`Companion.json` 的 `skin`）是 `glyph`（字景）時寫 `glyph`，穿其他皮膚時寫 `glass`；配套 app 啟動時也對一次（值相同就不寫、不發通知）。輸入法只讀、從不寫這個鍵，收到設定變更通知後下一次顯示候選窗就換上（正在顯示的窗也會換）。Windows 對應 `HKCU\Software\Meowpuut` 的 DWORD，由同一個配套 app 寫、文字服務在每段新的讀音開始時讀：`CandidateSkin`（0＝玻璃；1＝字景，預設）、`CandidateTextSize`（0、1、2＝小、標準、大）、`CandidateCount`（5、7、9）、`CandidateDirection`（1＝直式）、`CandidateFace`（1＝像素字）、`CandidatePicture`、`ModeHint`（0＝關）。字景的候選窗畫法見 `design-preview/pc/FINAL.md` §3；它畫的地方是 App 此刻的地方（旅程距離＝`PetJournal.bin` 的累計字數），深淺由 `candidateTone`（色調）決定（`system` 跟著系統外觀），並跟著系統的「增加對比」「降低透明度」（安全畫法）與「減少動態」（靜止）。
 
 ## 配套 app 怎麼寫
 

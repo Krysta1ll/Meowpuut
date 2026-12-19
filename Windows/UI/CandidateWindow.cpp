@@ -3,8 +3,7 @@
 
 #include "Blur.h"
 #include "Festival.h"
-#include "GlyphStrip.h"
-#include "GlyphText.h"
+#include "PixelType.h"
 #include "Scene.h"
 
 #include <d2d1.h>
@@ -243,9 +242,9 @@ std::string readSmallFile(const std::wstring &path) {
     return bytes;
 }
 
-// DirectWrite text. One single-line layout per (weight, size, text) is kept
-// with its width and baseline, so typing does not shape the same candidates
-// again and again.
+// DirectWrite text. One single-line layout per (face, text) is kept with its
+// width and baseline, so typing does not shape the same candidates again and
+// again. The candidate lists measure with it too, so it may outlive the window.
 class TextCache : public TextMeasurer {
 public:
     struct Line {
@@ -253,37 +252,40 @@ public:
         float width = 0, baseline = 0;
     };
 
-    TextCache(IDWriteFactory *factory, std::wstring family, std::wstring locale)
-        : factory_(factory), family_(std::move(family)), locale_(std::move(locale)) {}
+    TextCache(Com<IDWriteFactory> factory, std::unique_ptr<PixelType> pixel, std::wstring family, std::wstring locale)
+        : factory_(std::move(factory)), pixel_(std::move(pixel)), family_(std::move(family)), locale_(std::move(locale)) {}
 
-    float measure(std::string_view text, float size, bool medium) override { return line(text, size, medium).width; }
+    float measure(std::string_view text, const TextFace &face) override { return line(text, face).width; }
 
-    Line line(std::string_view text, float size, bool medium) {
+    Line line(std::string_view text, const TextFace &face) {
         std::string key;
         key.reserve(text.size() + 16);
-        key += medium ? 'M' : 'R';
-        key += std::to_string(std::lround(size * 4));
+        key += face.pixel ? 'P' : face.strong ? 'S' : 'R';
+        key += std::to_string(std::lround(face.size * 64));
         key += '|';
         key.append(text.data(), text.size());
         if (auto it = index_.find(key); it != index_.end()) {
             order_.splice(order_.begin(), order_, it->second);
             return view(*it->second);
         }
-        IDWriteTextFormat *textFormat = format(size, medium);
-        if (!textFormat) return {};
-        const auto wide = widen(text);
         Entry entry;
         entry.key = key;
-        if (FAILED(factory_->CreateTextLayout(wide.c_str(), static_cast<UINT32>(wide.size()), textFormat, 16384.0f,
-                                              512.0f, entry.layout.put())))
-            return {};
+        if (face.pixel && pixel_) entry.layout.attach(pixel_->layout(text, face.size, locale_));
+        if (!entry.layout) {
+            IDWriteTextFormat *textFormat = format(face.size, face.strong);
+            if (!textFormat) return {};
+            const auto wide = widen(text);
+            if (FAILED(factory_->CreateTextLayout(wide.c_str(), static_cast<UINT32>(wide.size()), textFormat, 16384.0f,
+                                                  512.0f, entry.layout.put())))
+                return {};
+        }
         DWRITE_TEXT_METRICS metrics{};
         if (SUCCEEDED(entry.layout->GetMetrics(&metrics))) entry.width = metrics.widthIncludingTrailingWhitespace;
         DWRITE_LINE_METRICS first{};
         UINT32 lines = 0;
         // E_NOT_SUFFICIENT_BUFFER cannot happen: the format never wraps.
         if (SUCCEEDED(entry.layout->GetLineMetrics(&first, 1, &lines)) && lines > 0) entry.baseline = first.baseline;
-        else entry.baseline = size * 0.88f;
+        else entry.baseline = face.size * 0.88f;
         order_.push_front(std::move(entry));
         index_[key] = order_.begin();
         if (order_.size() > kCapacity) {
@@ -310,7 +312,7 @@ public:
     }
 
 private:
-    static constexpr std::size_t kCapacity = 192;
+    static constexpr std::size_t kCapacity = 512;
     struct Entry {
         std::string key;
         Com<IDWriteTextLayout> layout;
@@ -323,30 +325,59 @@ private:
         l.baseline = e.baseline;
         return l;
     }
-    IDWriteTextFormat *format(float size, bool medium) {
-        const long key = std::lround(size * 4) * 2 + (medium ? 1 : 0);
+    IDWriteTextFormat *format(float size, bool strong) {
+        const long key = std::lround(size * 64) * 2 + (strong ? 1 : 0);
         if (auto it = formats_.find(key); it != formats_.end()) return it->second.get();
         Com<IDWriteTextFormat> f;
         if (FAILED(factory_->CreateTextFormat(family_.c_str(), nullptr,
-                                              medium ? DWRITE_FONT_WEIGHT_MEDIUM : DWRITE_FONT_WEIGHT_NORMAL,
+                                              strong ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
                                               DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
                                               locale_.c_str(), f.put())))
             return nullptr;
-        // Candidates stay on one line. Text that is too long is cut in the
-        // middle by the layout (ellipsizeMiddle) before it gets here.
+        // Candidates stay on one line; the shared rules have shortened what did not fit.
         if (FAILED(f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP))) return nullptr;
         IDWriteTextFormat *raw = f.get();
         formats_[key] = std::move(f);
         return raw;
     }
-    IDWriteFactory *factory_;
+    Com<IDWriteFactory> factory_;
+    std::unique_ptr<PixelType> pixel_;
     std::wstring family_, locale_;
     std::map<long, Com<IDWriteTextFormat>> formats_;
     std::list<Entry> order_;
     std::unordered_map<std::string, std::list<Entry>::iterator> index_;
 };
 
-enum TimerId : UINT_PTR { kCatFrame = 1, kGlyphTick = 2 };
+enum TimerId : UINT_PTR { kCatFrame = 1, kMotion, kPicture, kHint };
+
+// The picture moves at this pace for this long after a key, then stands still.
+constexpr UINT kPictureMs = 83;
+constexpr ULONGLONG kPictureRun = 3000;
+constexpr UINT kHintMs = 1000;
+
+float motionMs(ListChange change) {
+    switch (change) {
+    case ListChange::Open: return 120;
+    case ListChange::Close:
+    case ListChange::Select: return 80;
+    case ListChange::Sift:
+    case ListChange::ScrollDown:
+    case ListChange::ScrollUp: return 90;
+    case ListChange::None: break;
+    }
+    return 0;
+}
+
+// cubic-bezier(.2, .8, .2, 1), solved for x by halving.
+float eased(float x) {
+    const auto at = [](float a, float b, float u) { return 3 * (1 - u) * (1 - u) * u * a + 3 * (1 - u) * u * u * b + u * u * u; };
+    float lo = 0, hi = 1;
+    for (int i = 0; i < 12; ++i) {
+        const float mid = (lo + hi) / 2;
+        (at(0.2f, 0.2f, mid) < x ? lo : hi) = mid;
+    }
+    return at(0.8f, 1, (lo + hi) / 2);
+}
 
 // How long a cat's answer to a click lasts, in ms.
 constexpr ULONGLONG kReactionMs = 600;
@@ -359,14 +390,20 @@ int g_classUsers = 0;
 
 } // namespace
 
-CandidateTextSize loadCandidateTextSize() {
-    DWORD value = 0, length = sizeof value;
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Meowpuut", L"CandidateTextSize", RRF_RT_REG_DWORD,
-                     nullptr, &value, &length) == ERROR_SUCCESS) {
-        if (value == static_cast<DWORD>(CandidateTextSize::Small)) return CandidateTextSize::Small;
-        if (value == static_cast<DWORD>(CandidateTextSize::Large)) return CandidateTextSize::Large;
-    }
-    return CandidateTextSize::Standard;
+void loadCandidateSettings(CandidateWindowOptions &o) {
+    const auto read = [](const wchar_t *name, DWORD missing) {
+        DWORD value = 0;
+        return readDword(L"Software\\Meowpuut", name, value) ? value : missing;
+    };
+    const DWORD size = read(L"CandidateTextSize", static_cast<DWORD>(CandidateTextSize::Standard));
+    o.textSize = size <= static_cast<DWORD>(CandidateTextSize::Large) ? static_cast<CandidateTextSize>(size) : CandidateTextSize::Standard;
+    o.skin = read(L"CandidateSkin", 1) == 0 ? CandidateSkin::Glass : CandidateSkin::Paper;
+    const DWORD count = read(L"CandidateCount", 7);
+    o.count = count == 5 || count == 9 ? count : 7;
+    o.vertical = read(L"CandidateDirection", 0) == 1;
+    o.pixel = read(L"CandidateFace", 0) == 1;
+    o.picture = read(L"CandidatePicture", 1) != 0;
+    o.modeHint = read(L"ModeHint", 1) != 0;
 }
 
 void saveCandidateTextSize(CandidateTextSize size) {
@@ -376,15 +413,6 @@ void saveCandidateTextSize(CandidateTextSize size) {
         return;
     RegSetValueExW(key, L"CandidateTextSize", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&value), sizeof value);
     RegCloseKey(key);
-}
-
-CandidateSkin loadCandidateSkin() {
-    DWORD value = 0, length = sizeof value;
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Meowpuut", L"CandidateSkin", RRF_RT_REG_DWORD, nullptr, &value, &length) ==
-            ERROR_SUCCESS &&
-        value == static_cast<DWORD>(CandidateSkin::Glyph))
-        return CandidateSkin::Glyph;
-    return CandidateSkin::Glass;
 }
 
 struct CandidateWindow::Impl {
@@ -398,8 +426,13 @@ struct CandidateWindow::Impl {
     bool comInitialized = false;
     bool classRegistered = false;
 
+    std::shared_ptr<CandidateList> list;
+    std::uint64_t listRevision = 0, listActs = 0; // of the list when it was last laid out
     CandidateViewModel model;
-    bool hasModel = false;
+    bool stale = true;          // lay the list out again although it did not change (scale, settings, display)
+    bool hint = false;          // the window shows 中 or 英 instead of the list
+    bool hintEnglish = false, hintZhuyin = false;
+    ULONGLONG motionStart = 0;
     CandidateLayout layout;
     float scale = 1;
     RECT work{0, 0, 1920, 1080};
@@ -420,7 +453,7 @@ struct CandidateWindow::Impl {
     Com<IDWriteFactory> dwrite;
     Com<IWICImagingFactory> wic;
     Com<ID2D1StrokeStyle> roundStroke;
-    std::unique_ptr<TextCache> text;
+    std::shared_ptr<TextCache> text;
     std::wstring assetDir;
     std::map<std::wstring, Com<IWICBitmap>> decoded; // a null entry is a file that failed once
 
@@ -432,16 +465,13 @@ struct CandidateWindow::Impl {
     UINT dibW = 0, dibH = 0;
     void *dibBits = nullptr;    // the DIB's pixels, top-down, dibW * 4 bytes a row
 
-    // 字景 (GlyphStrip.h). The strip is created on first use; without the pixel fonts it stays null and the glass is drawn.
-    std::unique_ptr<DirectWriteGlyphText> glyphText;
-    std::unique_ptr<GlyphStripView> glyph;
-    bool glyphTried = false;
-    bool glyphFrame = false;    // the last frame drawn was the strip
-    SIZE glyphStripPx{0, 0};    // the strip inside the window (the rest is its drop shadow)
-    std::int64_t journeyCharacters = 0;
-    std::optional<GlyphKey> pendingKey; // the key that led to the model now held, applied by the next strip frame
-    CandidateViewModel previousModel;
-    bool hadPreviousModel = false;
+    // 字景's picture: rendered by the core, laid into the DIB over the finished frame.
+    std::uint32_t place = 0;
+    CandidateList::Act act = CandidateList::Act::Rest;
+    ULONGLONG actAt = 0, typedAt = 0;
+    bool pictureRunning = false;
+    std::vector<std::uint32_t> picturePixels; // pictureW x pictureH, one per k device pixels
+    int pictureW = 0, pictureH = 0;
 
     // Device-dependent: dropped together when the target is lost.
     Com<ID2D1DCRenderTarget> rt;
@@ -453,7 +483,9 @@ struct CandidateWindow::Impl {
         float width = 0, height = 0; // DIPs the bitmap covers
     };
     std::vector<ShadowEntry> shadows; // one per Shadow command of the scene
-    std::vector<bool> clips;          // open PushClip commands; true when a layer was pushed
+    enum class Open { Nothing, Layer, Box };
+    std::vector<Open> clips;          // what each open clip or fade pushed
+    D2D1_MATRIX_3X2_F base = identity(); // of an open PushFade
     std::vector<Com<ID2D1Layer>> layerPool; // reused across frames to avoid per-clip COM allocation
     std::size_t layerDepth = 0;
 
@@ -494,8 +526,8 @@ struct CandidateWindow::Impl {
             round.dashOffset = 0.0f;
             if (FAILED(d2dFactory->CreateStrokeStyle(&round, nullptr, 0, roundStroke.put()))) roundStroke.reset();
         }
-        if (dwrite) text = std::make_unique<TextCache>(dwrite.get(), fontFamily(), locale());
         assetDir = options.assetDirectory.empty() ? moduleDirectory() + L"\\Assets" : options.assetDirectory;
+        if (dwrite) text = std::make_shared<TextCache>(dwrite, PixelType::create(assetDir + L"\\fonts"), fontFamily(), locale());
         loadManifest();
         readSystemTheme();
 
@@ -543,6 +575,7 @@ struct CandidateWindow::Impl {
         trackingLeave = false;
         wheel = 0;
         petStart[0] = petStart[1] = 0;
+        pictureRunning = hint = false;
     }
 
     void setOwner(HWND window) {
@@ -567,9 +600,6 @@ struct CandidateWindow::Impl {
         }
         classRegistered = false;
         discardDevice();
-        if (hwnd) KillTimer(hwnd, kGlyphTick);
-        glyph.reset();
-        glyphText.reset();
         releaseDib();
         if (memDC) { DeleteDC(memDC); memDC = nullptr; }
         decoded.clear();
@@ -608,11 +638,16 @@ struct CandidateWindow::Impl {
         return systemDark;
     }
 
+    bool paper() const { return options.skin == CandidateSkin::Paper; }
+
     Theme theme() const {
-        Theme t = makeTheme(dark() ? Appearance::Dark : Appearance::Light, options.palette, transparency && !compact,
-                            highContrast, sysColor(COLOR_WINDOW), sysColor(COLOR_WINDOWTEXT), sysColor(COLOR_HIGHLIGHT),
-                            sysColor(COLOR_HIGHLIGHTTEXT), sysColor(COLOR_GRAYTEXT));
-        if (compact) t.causticCount = 0;
+        const Appearance look = dark() ? Appearance::Dark : Appearance::Light;
+        if (paper())
+            return makePaperTheme(look, highContrast, sysColor(COLOR_WINDOW), sysColor(COLOR_WINDOWTEXT), sysColor(COLOR_HIGHLIGHT),
+                                  sysColor(COLOR_HIGHLIGHTTEXT), sysColor(COLOR_GRAYTEXT));
+        Theme t = makeTheme(look, options.palette, transparency && !compact, highContrast, sysColor(COLOR_WINDOW),
+                            sysColor(COLOR_WINDOWTEXT), sysColor(COLOR_HIGHLIGHT), sysColor(COLOR_HIGHLIGHTTEXT),
+                            sysColor(COLOR_GRAYTEXT));
         if (outfitActive()) applyFestivalPill(t, *festival);
         return t;
     }
@@ -641,7 +676,7 @@ struct CandidateWindow::Impl {
         return prevId != nextId;
     }
 
-    bool outfitActive() const { return options.festivalOutfits && festival.has_value() && !highContrast && !compact; }
+    bool outfitActive() const { return options.festivalOutfits && festival.has_value() && !paper() && !highContrast && !compact; }
 
     // File behind a picture of the scene: a cat (catArt), or on a festival day
     // the dressed cats and the ornament cluster.
@@ -919,20 +954,25 @@ struct CandidateWindow::Impl {
     }
 
     void drawText(const DrawCommand &c) {
-        const TextCache::Line line = text->line(c.text, c.size, c.medium);
+        const TextCache::Line line = text->line(c.text, c.face);
         if (!line.layout) return;
-        float left = c.x;
-        if (c.align == TextAlign::Center) left -= line.width / 2;
-        if (c.align == TextAlign::Trailing) left -= line.width;
+        const float left = c.align == TextAlign::Trailing ? c.x - line.width : c.x;
         const auto color = d2d(c.paint.color);
         brush->SetColor(&color);
+        const auto snap = [this](float v) { return std::round(v * scale) / scale; };
+        if (c.face.pixel) rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_ALIASED);
         // 4 = D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT (emoji), which older SDK headers lack.
-        rt->DrawTextLayout(pointF(left, c.baseline - line.baseline), line.layout, brush.get(),
+        rt->DrawTextLayout(pointF(snap(left), snap(c.baseline) - line.baseline), line.layout, brush.get(),
                            static_cast<D2D1_DRAW_TEXT_OPTIONS>(4));
+        if (c.face.pixel) rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     }
 
     // A clip that cannot be made still counts, so its PopClip has a partner.
     void pushClip(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F &transform, const D2D1_RECT_F &bounds) {
+        pushLayer(g, transform, bounds, g ? 1.0f : 0.0f); // no clip available: draw nothing rather than spill
+    }
+
+    void pushLayer(ID2D1Geometry *g, const D2D1_MATRIX_3X2_F &transform, const D2D1_RECT_F &bounds, float opacity) {
         ID2D1Layer *layer = nullptr;
         if (layerDepth < layerPool.size()) {
             layer = layerPool[layerDepth].get();
@@ -948,14 +988,24 @@ struct CandidateWindow::Impl {
         params.geometricMask = g;
         params.maskAntialiasMode = D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
         params.maskTransform = transform;
-        params.opacity = g && layer ? 1.0f : 0.0f; // no clip available: draw nothing rather than spill
+        params.opacity = opacity;
         params.opacityBrush = nullptr;
         params.layerOptions = D2D1_LAYER_OPTIONS_NONE;
         if (layer) {
             rt->PushLayer(&params, layer);
             ++layerDepth;
         }
-        clips.push_back(layer != nullptr);
+        clips.push_back(layer ? Open::Layer : Open::Nothing);
+    }
+
+    void popClip() {
+        if (clips.empty()) return;
+        if (clips.back() == Open::Box) rt->PopAxisAlignedClip();
+        if (clips.back() == Open::Layer) {
+            rt->PopLayer();
+            if (layerDepth > 0) --layerDepth;
+        }
+        clips.pop_back();
     }
 
     void replay(const Scene &scene) {
@@ -1022,14 +1072,26 @@ struct CandidateWindow::Impl {
                 pushClip(group.get(), d2d(c.transform), sceneBounds);
                 break;
             }
+            case Kind::PushClipRect: {
+                const auto box = d2d(c.rect);
+                rt->PushAxisAlignedClip(&box, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                clips.push_back(Open::Box);
+                break;
+            }
+            case Kind::PushFade:
+                pushLayer(nullptr, identity(), sceneBounds, c.opacity);
+                base = d2d(c.transform);
+                rt->SetTransform(&base);
+                break;
+            case Kind::PopFade:
+                popClip();
+                base = identity();
+                rt->SetTransform(&base);
+                break;
             case Kind::PopClip:
-                if (!clips.empty()) {
-                    if (clips.back()) {
-                        rt->PopLayer();
-                        if (layerDepth > 0) --layerDepth;
-                    }
-                    clips.pop_back();
-                }
+                popClip();
+                break;
+            case Kind::Picture: // drawPicture(), after the frame
                 break;
             case Kind::StrokeLine:
                 if (auto g = polyline(c.points))
@@ -1050,24 +1112,20 @@ struct CandidateWindow::Impl {
                     e.radiusX = c.rect.width / 2;
                     e.radiusY = c.rect.height / 2;
                     if (c.rotation != 0) {
-                        const auto turned = rotation(c.rotation, e.point.x, e.point.y);
+                        auto turned = rotation(c.rotation, e.point.x, e.point.y);
+                        turned._31 += base._31; // a fade only moves
+                        turned._32 += base._32;
                         rt->SetTransform(&turned);
                     }
                     rt->FillEllipse(&e, b);
-                    if (c.rotation != 0) {
-                        const auto id = identity();
-                        rt->SetTransform(&id);
-                    }
+                    if (c.rotation != 0) rt->SetTransform(&base);
                 }
                 break;
             case Kind::Image: {
                 const auto moved = d2d(c.transform);
                 if (!c.transform.identity()) rt->SetTransform(&moved);
                 drawSprite(spritePath(c.sprite, scene.dressed), c.rect, c.opacity, c.blur, c.tint);
-                if (!c.transform.identity()) {
-                    const auto id = identity();
-                    rt->SetTransform(&id);
-                }
+                if (!c.transform.identity()) rt->SetTransform(&base);
                 break;
             }
             case Kind::Text:
@@ -1076,148 +1134,167 @@ struct CandidateWindow::Impl {
             }
         }
         // EndDraw fails on an open layer; close whatever a malformed scene left.
-        while (!clips.empty()) {
-            if (clips.back()) {
-                rt->PopLayer();
-                if (layerDepth > 0) --layerDepth;
-            }
-            clips.pop_back();
-        }
+        while (!clips.empty()) popClip();
     }
 
     // --- layout, placement, presentation -----------------------------------
-    CandidateViewModel frameModel() const {
-        CandidateViewModel m = model;
-        m.shape = options.shape;
-        m.decorations = !highContrast && !compact; // the single row: no cats, so nothing to pet or animate
-        m.festival = outfitActive() ? festivalLook : nullptr;
-        m.hovered = hovered;
-        if (pressed.kind == HitKind::Candidate) m.pressed = pressed.index;
-        else m.pressed.reset();
+    // Brings the model up to the list, and starts the transition its change calls for.
+    void layoutList() {
+        const bool fresh = list->revision() != listRevision;
+        if (fresh || stale) {
+            const bool decorations = !paper() && !highContrast && !compact;
+            CandidateFrame frame;
+            frame.paper = paper();
+            frame.size = options.textSize;
+            frame.vertical = options.vertical;
+            frame.picture = options.picture && !highContrast;
+            frame.decorations = decorations;
+            frame.plain = compact;
+            frame.workWidth = static_cast<float>(work.right - work.left) / scale;
+            model.type = CandidateType::of(paper(), paper() && options.pixel, options.textSize, scale);
+            list->configure(candidateOptions(frame), model.type, text);
+            const ListLayout was = model.list;
+            model.list = list->layout();
+            listRevision = list->revision();
+            stale = false;
+            model.size = options.textSize;
+            model.paper = paper();
+            model.simplified = list->simplified();
+            model.decorations = decorations; // none in the plain row, so nothing to pet or animate
+            model.motion = {};
+            if (shown && fresh && model.list.change != ListChange::None && !compact && animationsOn()) {
+                model.motion.change = model.list.change;
+                model.motion.height = layout.ground.height;
+                if (const ListCell *cell = layout.list.selected()) model.motion.mark = cell->frame;
+                motionStart = GetTickCount64();
+                SetTimer(hwnd, kMotion, 15, nullptr);
+            }
+            if (fresh) {
+                typedAt = GetTickCount64();
+                if (list->acts() != listActs) {
+                    listActs = list->acts();
+                    act = list->act();
+                    actAt = typedAt;
+                }
+            }
+        }
+        model.shape = options.shape;
+        model.festival = outfitActive() ? festivalLook : nullptr;
+        model.hovered = hovered;
+        if (pressed.kind == HitKind::Candidate) model.pressed = pressed.index;
+        else model.pressed.reset();
         const ULONGLONG now = GetTickCount64();
+        if (model.motion.change != ListChange::None) {
+            const float t = static_cast<float>(now - motionStart) / motionMs(model.motion.change);
+            if (t >= 1) {
+                model.motion = {};
+                KillTimer(hwnd, kMotion);
+            } else {
+                model.motion.t = eased(t);
+            }
+        }
         for (int cat = 0; cat < 2; ++cat)
-            if (petStart[cat] != 0)
-                m.reactions[cat] = catReaction(static_cast<Cat>(cat), static_cast<float>(now - petStart[cat]) / kReactionMs);
-        return m;
+            model.reactions[cat] = petStart[cat] != 0
+                ? catReaction(static_cast<Cat>(cat), static_cast<float>(now - petStart[cat]) / kReactionMs) : CatReaction{};
     }
 
-    // --- 字景 -----------------------------------------------------------------------------------------
-    // The strip needs its pixel fonts next to the DLL (Assets\fonts) and no high-contrast theme (that draws the
-    // plain bar in the system's own colours, which the glass's single row already does). Otherwise: the glass.
-    bool ensureGlyph() {
-        if (glyph) return true;
-        if (glyphTried) return false;
-        glyphTried = true;
-        glyphText = DirectWriteGlyphText::create(assetDir + L"\\fonts");
-        if (!glyphText) return false;
-        glyphText->setSimplified(options.simplified);
-        glyph = std::make_unique<GlyphStripView>(*glyphText);
-        if (!glyph->valid()) {
-            glyph.reset();
-            glyphText.reset();
-            return false;
+    // --- 字景's picture ----------------------------------------------------------------------------------
+    // Whole device pixels a point, so its pixels stay square.
+    int pictureScale() const { return std::max(1, static_cast<int>(std::lround(scale))); }
+
+    struct Box { int x0, y0, x1, y1; };
+    // Inside the paper's frame, without the rule at its start.
+    Box pictureBox() const {
+        RectF r = *layout.picture;
+        if (layout.pictureBeside) { r.x += 1; r.width -= 1; } else { r.y += 1; r.height -= 1; }
+        const auto px = [this](float v) { return static_cast<int>(std::lround(v * scale)); };
+        return {px(r.x), px(r.y), px(r.right()), px(r.bottom())};
+    }
+
+    void renderPicture() {
+        if (!layout.picture) return;
+        const Box box = pictureBox();
+        const int k = pictureScale(), w = (box.x1 - box.x0 + k - 1) / k, h = (box.y1 - box.y0 + k - 1) / k;
+        if (w <= 0 || h <= 0) return;
+        pictureW = w;
+        pictureH = h;
+        picturePixels.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+        const ULONGLONG now = GetTickCount64();
+        if (now - actAt > (act == CandidateList::Act::Key ? 450u : 700u)) act = CandidateList::Act::Rest;
+        const bool still = !animationsOn();
+        SYSTEMTIME clock{};
+        GetLocalTime(&clock);
+        MPCandPicture scene{};
+        scene.place = place;
+        scene.dark = dark() ? 1 : 0;
+        scene.hour = static_cast<float>(clock.wHour) + static_cast<float>(clock.wMinute) / 60.0f;
+        scene.time = still ? 0.0f : static_cast<float>(now % 3600000) / 1000.0f;
+        scene.act = still ? 0u : static_cast<std::uint32_t>(act);
+        scene.age = static_cast<float>(now - actAt) / 1000.0f;
+        mp_cand_picture(&scene, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), picturePixels.data());
+    }
+
+    // Lays the picture into the finished frame, inside the frame's stepped corners and, while the paper
+    // unrolls, inside what shows of it.
+    void drawPicture() {
+        if (!layout.picture || !dibBits || picturePixels.empty()) return;
+        GdiFlush();
+        const Box box = pictureBox();
+        const int k = pictureScale();
+        const float l = layout.ground.x + 1, t = layout.ground.y + 1, r = layout.ground.right() - 1, b = layout.ground.bottom() - 1;
+        const float hidden = model.motion.change == ListChange::Open
+            ? std::max(0.0f, layout.ground.height - model.motion.height) * (1 - model.motion.t) : 0;
+        const float from = model.motion.above ? hidden : 0, to = model.motion.above ? layout.size.height : layout.size.height - hidden;
+        auto *bits = static_cast<std::uint32_t *>(dibBits);
+        for (int y = std::max(0, box.y0); y < std::min(box.y1, static_cast<int>(pixels.cy)); ++y) {
+            const float cy = (static_cast<float>(y) + 0.5f) / scale;
+            if (cy < from || cy > to) continue;
+            const float edge = std::min(cy - t, b - cy);
+            const float cut = edge < 2 ? 4.0f : edge < 4 ? 2.0f : 0.0f;
+            const int row = std::min((y - box.y0) / k, pictureH - 1);
+            for (int x = std::max(0, box.x0); x < std::min(box.x1, static_cast<int>(pixels.cx)); ++x) {
+                const float cx = (static_cast<float>(x) + 0.5f) / scale;
+                if (cx < l + cut || cx > r - cut) continue;
+                const int column = std::min((x - box.x0) / k, pictureW - 1);
+                bits[static_cast<std::size_t>(y) * dibW + static_cast<std::size_t>(x)] =
+                    picturePixels[static_cast<std::size_t>(row) * static_cast<std::size_t>(pictureW) + static_cast<std::size_t>(column)] | 0xFF000000u;
+            }
         }
-        return true;
     }
 
-    bool useGlyph() { return options.skin == CandidateSkin::Glyph && !highContrast && ensureGlyph(); }
-
-    static std::int64_t tickMs() { return static_cast<std::int64_t>(GetTickCount64()); }
-
-    static std::int64_t unixMs() {
-        FILETIME ft{};
-        GetSystemTimeAsFileTime(&ft);
-        const std::uint64_t t = (static_cast<std::uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-        return static_cast<std::int64_t>(t / 10000 - 11644473600000ull); // 100 ns since 1601 -> ms since 1970
+    // The frame goes out with the last picture; the next tick brings it up to the key.
+    void placePicture() {
+        if (!layout.picture) return;
+        const Box box = pictureBox();
+        const int k = pictureScale();
+        if (picturePixels.empty() || pictureW != (box.x1 - box.x0 + k - 1) / k || pictureH != (box.y1 - box.y0 + k - 1) / k) renderPicture();
+        drawPicture();
+        if (!pictureRunning && animationsOn() && GetTickCount64() - typedAt < kPictureRun)
+            pictureRunning = SetTimer(hwnd, kPicture, kPictureMs, nullptr) != 0;
     }
 
-    // Where the strip goes: its first word under the caret's left edge, 6 pt (k pixels each) below the caret, above
-    // it when there is no room, inside the work area.
-    POINT placeGlyph(SIZE size, unsigned k, double firstWordPt) const {
-        const LONG gap = static_cast<LONG>(6 * k);
-        LONG x = caret.left - static_cast<LONG>(std::lround(firstWordPt * static_cast<double>(k)));
-        LONG y = caret.bottom + gap;
-        if (y + size.cy > work.bottom) y = std::max(work.top, caret.top - gap - size.cy);
-        x = std::max(work.left, std::min(x, work.right - size.cx));
-        return {x, y};
-    }
-
-    bool renderGlyphFrame() {
-        DpiScope dpi;
-        GlyphStripView &g = *glyph;
-        GlyphLook look;
-        look.dark = dark();
-        look.level = 1;
-        look.still = !animationsOn();
-        look.safe = !transparency || look.still;
-        g.setLook(look);
-        g.setScale(static_cast<double>(scale));
-        g.setGame(compact);
-        g.setZhuyin(model.shiftNumbers);
-        g.setExpanded(model.expanded && !compact);
-        g.setDistance(journeyCharacters);
-        SYSTEMTIME now{};
-        GetLocalTime(&now);
-        g.setClock(now.wHour * 100 + now.wMinute, unixMs());
-        g.setCandidates(model.candidates, model.japanese, model.highlighted);
-        if (pendingKey) {
-            g.key(*pendingKey, tickMs());
-            pendingKey.reset();
-        }
-        const GlyphSize size = g.size();
-        if (size.pixelWidth == 0 || size.pixelHeight == 0 || !ensureDib(size.pixelWidth, size.pixelHeight) || !dibBits) return false;
-        if (!g.present(static_cast<std::uint8_t *>(dibBits), static_cast<std::size_t>(dibW) * 4, dibW, dibH)) return false;
-        pixels.cx = static_cast<LONG>(size.pixelWidth);
-        pixels.cy = static_cast<LONG>(size.pixelHeight);
-        glyphStripPx.cx = static_cast<LONG>(size.stripWidth);
-        glyphStripPx.cy = static_cast<LONG>(size.stripHeight);
-        const POINT before = position;
-        // Placement goes by the strip; the shadow may hang past the work area's edge.
-        if (haveCaret) position = placeGlyph(glyphStripPx, size.k, g.firstWordX());
-        const bool ok = commit(before, pixels);
-        if (ok) rescheduleGlyph();
-        return ok;
-    }
-
-    // One timer for everything the strip wants next: the land after a key, a 12 Hz step, one more atlas frame.
-    void rescheduleGlyph() {
-        if (!hwnd) return;
-        const int delay = glyph && shown ? glyph->nextDelayMs(tickMs()) : -1;
-        if (delay < 0) KillTimer(hwnd, kGlyphTick);
-        else SetTimer(hwnd, kGlyphTick, static_cast<UINT>(std::max(delay, 1)), nullptr);
-    }
-
-    void onGlyphTimer() {
-        if (!glyph || !glyphFrame || !shown) {
-            if (hwnd) KillTimer(hwnd, kGlyphTick);
+    void onPictureTimer() {
+        if (!shown || hint || !layout.picture) {
+            KillTimer(hwnd, kPicture);
+            pictureRunning = false;
             return;
         }
-        if (glyph->tick(tickMs())) {
-            dirty = true;
-            render(); // reschedules itself
-            return;
+        if (GetTickCount64() - typedAt > kPictureRun) {
+            KillTimer(hwnd, kPicture);
+            pictureRunning = false;
+            act = CandidateList::Act::Rest;
         }
-        rescheduleGlyph();
-    }
-
-    // What the pointer is on, for either look.
-    Hit hitAtClient(LPARAM lp) const {
-        if (glyphFrame && glyph) {
-            const double k = static_cast<double>(std::max(1u, glyph->k()));
-            const GlyphHit h = glyph->hit(GET_X_LPARAM(lp) / k, GET_Y_LPARAM(lp) / k);
-            Hit out;
-            if (h.kind == GlyphHitKind::Candidate) { out.kind = HitKind::Candidate; out.index = h.index; }
-            else if (h.kind == GlyphHitKind::Arrow) out.kind = HitKind::Expand;
-            return out;
-        }
-        return hitTest(layout, clientDips(lp));
+        if (dirty || rendering) return; // the next frame follows at once
+        renderPicture();
+        drawPicture();
+        present();
     }
 
     // Draws the current content and hands it to the window. False when
     // nothing new reached the screen.
     bool render() {
         dirty = false;
-        if (!valid() || !hasModel || !hwnd) return false;
+        if (!valid() || !hwnd || !(hint || list)) return false;
         if (rendering) {
             // Reached from a message sent while this frame is being presented.
             dirty = true;
@@ -1231,32 +1308,38 @@ struct CandidateWindow::Impl {
     }
 
     bool renderFrame() {
-        if (useGlyph()) {
-            glyphFrame = true;
-            if (renderGlyphFrame()) return true;
-            // Not drawn (a failed bitmap): the glass keeps the window useful.
-        }
-        glyphFrame = false;
-        if (hwnd) KillTimer(hwnd, kGlyphTick);
-        return renderGlassFrame();
-    }
-
-    bool renderGlassFrame() {
         DpiScope dpi;
-        const CandidateViewModel m = frameModel();
-        LayoutLimits limits;
-        limits.maxWidth = std::max(240.0f, static_cast<float>(work.right - work.left) / scale);
-        layout = layoutCandidates(m, *text, limits, Metrics::forTextSize(options.textSize));
-        const Scene scene = buildScene(layout, m, theme());
+        Scene scene;
+        if (hint) {
+            scene = hintScene();
+        } else {
+            layoutList();
+            layout = layoutCandidates(model);
+            scene = buildScene(layout, model, theme());
+        }
         pixels.cx = static_cast<LONG>(std::ceil(layout.size.width * scale));
         pixels.cy = static_cast<LONG>(std::ceil(layout.size.height * scale));
         if (pixels.cx <= 0 || pixels.cy <= 0) return false;
+        const POINT before = position;
+        if (haveCaret) {
+            const PixelPoint at = placeNearCaret(layout, scale, {caret.left, caret.top, caret.right, caret.bottom},
+                                                 {work.left, work.top, work.right, work.bottom});
+            position.x = at.x;
+            position.y = at.y;
+        }
+        if (!hint && model.motion.change == ListChange::Open) {
+            const bool above = position.y + static_cast<LONG>(layout.content.y * scale) < caret.top;
+            if (above != model.motion.above) {
+                model.motion.above = above;
+                scene = buildScene(layout, model, theme());
+            }
+        }
         bool drawn = false;
         for (int attempt = 0; attempt < 2 && !drawn; ++attempt) {
             if (!ensureTarget(static_cast<UINT>(pixels.cx), static_cast<UINT>(pixels.cy))) return false;
             rt->BeginDraw();
-            const auto id = identity();
-            rt->SetTransform(&id);
+            base = identity();
+            rt->SetTransform(&base);
             const auto clear = colorF(0, 0, 0, 0);
             rt->Clear(&clear);
             replay(scene);
@@ -1269,27 +1352,42 @@ struct CandidateWindow::Impl {
             drawn = true;
         }
         if (!drawn) return false;
-
-        const POINT before = position;
-        if (haveCaret) {
-            const PixelPoint at = placeNearCaret(layout, scale, {caret.left, caret.top, caret.right, caret.bottom},
-                                                 {work.left, work.top, work.right, work.bottom});
-            position.x = at.x;
-            position.y = at.y;
-        }
+        if (!hint) placePicture();
         return commit(before, pixels);
     }
 
-    // The DIB holds premultiplied BGRA, which is what ULW_ALPHA expects. Hands it to the window at `position`
-    // and tells the light-dismiss surfaces when the window moved or changed size.
-    bool commit(const POINT &before, SIZE size) {
+    Scene hintScene() {
+        const CandidateType type = CandidateType::of(true, false, CandidateTextSize::Standard, scale);
+        const TextFace small{13, false, false};
+        const std::string big = hintEnglish ? "\xE8\x8B\xB1" : "\xE4\xB8\xAD"; // 英, 中
+        const std::string way = hintEnglish ? "" : hintZhuyin ? "\xE6\xB3\xA8\xE9\x9F\xB3" : "\xE6\x8B\xBC\xE9\x9F\xB3"; // 注音, 拼音
+        const ModeHint note{big, way, type.strong, small, std::ceil(text->measure(big, type.strong)),
+                            way.empty() ? 0.0f : std::ceil(text->measure(way, small))};
+        Scene scene = buildModeHint(note, makePaperTheme(dark() ? Appearance::Dark : Appearance::Light, highContrast,
+                                                         sysColor(COLOR_WINDOW), sysColor(COLOR_WINDOWTEXT), sysColor(COLOR_HIGHLIGHT),
+                                                         sysColor(COLOR_HIGHLIGHTTEXT), sysColor(COLOR_GRAYTEXT)));
+        layout = {};
+        layout.size = scene.size;
+        layout.ground = layout.content = {kPaperMargin.left, kPaperMargin.top, scene.size.width - kPaperMargin.left - kPaperMargin.right,
+                                          scene.size.height - kPaperMargin.top - kPaperMargin.bottom};
+        layout.anchorX = layout.ground.x;
+        return scene;
+    }
+
+    bool present() {
         POINT source{0, 0};
         BLENDFUNCTION blend;
         blend.BlendOp = AC_SRC_OVER;
         blend.BlendFlags = 0;
         blend.SourceConstantAlpha = 255;
         blend.AlphaFormat = AC_SRC_ALPHA;
-        if (!UpdateLayeredWindow(hwnd, nullptr, &position, &size, memDC, &source, 0, &blend, ULW_ALPHA)) return false;
+        return UpdateLayeredWindow(hwnd, nullptr, &position, &pixels, memDC, &source, 0, &blend, ULW_ALPHA) != FALSE;
+    }
+
+    // The DIB holds premultiplied BGRA, which is what ULW_ALPHA expects. Hands it to the window at `position`
+    // and tells the light-dismiss surfaces when the window moved or changed size.
+    bool commit(const POINT &before, SIZE size) {
+        if (!present()) return false;
         if (shown && (before.x != position.x || before.y != position.y || presented.cx != size.cx ||
                       presented.cy != size.cy))
             imeEvent(EVENT_OBJECT_IME_CHANGE, hwnd);
@@ -1306,18 +1404,29 @@ struct CandidateWindow::Impl {
     }
 
     void showNear(const RECT &where) {
-        if (!valid() || !hasModel) return;
-        if (model.candidates.empty()) {
+        if (!valid() || !list) return;
+        if (list->empty()) {
             hide();
             return;
         }
+        if (hint) {
+            hint = false;
+            stale = dirty = true;
+            KillTimer(hwnd, kHint);
+        }
+        show(where);
+    }
+
+    void show(const RECT &where) {
         DpiScope dpi;
         // Gone with its owner (owned windows are destroyed with it): a new one, owned by the same
         // window if that still exists.
         if (!hwnd && !makeWindow(owner)) return;
         caret = where;
         haveCaret = true;
-        compact = foregroundFillsMonitor();
+        const bool filled = !hint && foregroundFillsMonitor();
+        if (filled != compact) stale = dirty = true;
+        compact = filled;
         const HMONITOR monitor = MonitorFromRect(&where, MONITOR_DEFAULTTONEAREST);
         MONITORINFO info{};
         info.cbSize = sizeof info;
@@ -1331,6 +1440,7 @@ struct CandidateWindow::Impl {
             sprites.clear(); // sized in device pixels
             shadows.clear();
         }
+        stale = stale || scaleChanged || workWidthChanged;
         const bool outfitChanged = refreshOutfit();
         // Fast path: when only the caret moved (e.g. TSF OnLayoutChange or post-edit
         // caret callback) and the rendered pixels are still current, move the layered
@@ -1350,13 +1460,15 @@ struct CandidateWindow::Impl {
         // Shows and raises the window without taking the focus.
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         imeEvent(EVENT_OBJECT_IME_SHOW, hwnd);
-        if (glyphFrame) rescheduleGlyph();
     }
 
     void hide() {
         if (!shown) return;
         shown = false;
         dirty = false;
+        hint = false;
+        stale = true;
+        model.motion = {};
         hovered.reset();
         pressed = {};
         wheel = 0;
@@ -1379,13 +1491,16 @@ struct CandidateWindow::Impl {
     // that runs only while the window is on screen. With the system's
     // animations off the cat stays still.
     void stopTimers() {
-        if (hwnd) KillTimer(hwnd, kCatFrame); // never KillTimer(nullptr, …): that is the host's thread timer
-        if (hwnd) KillTimer(hwnd, kGlyphTick);
-        if (glyph) glyph->idle();
+        if (hwnd) // never KillTimer(nullptr, …): that is the host's thread timer
+            for (const UINT_PTR id : {kCatFrame, kMotion, kPicture, kHint}) KillTimer(hwnd, id);
+        pictureRunning = false;
         petStart[0] = petStart[1] = 0;
     }
 
     void onTimer(UINT_PTR id) {
+        if (id == kMotion) { requestRedraw(); return; }
+        if (id == kPicture) { onPictureTimer(); return; }
+        if (id == kHint) { hide(); return; }
         if (id != kCatFrame) return;
         const ULONGLONG now = GetTickCount64();
         bool moving = false;
@@ -1423,6 +1538,22 @@ struct CandidateWindow::Impl {
         return fifth;
     }
 
+    // The pointer changed the list. The callback may update, move or hide the window.
+    void listChanged() {
+        requestRedraw();
+        if (callbacks.changed) callbacks.changed();
+    }
+
+    void showModeHint(bool english, bool zhuyin, const RECT &where) {
+        if (!valid() || !options.modeHint || (shown && !hint)) return;
+        hint = dirty = true;
+        hintEnglish = english;
+        hintZhuyin = zhuyin;
+        show(where);
+        if (shown) SetTimer(hwnd, kHint, kHintMs, nullptr);
+        else hint = false;
+    }
+
     // --- input --------------------------------------------------------------
     PointF clientDips(LPARAM lp) const {
         return {static_cast<float>(GET_X_LPARAM(lp)) / scale, static_cast<float>(GET_Y_LPARAM(lp)) / scale};
@@ -1436,6 +1567,7 @@ struct CandidateWindow::Impl {
 
     void settingsChanged() {
         readSystemTheme();
+        stale = true;
         if (shown && highContrast) stopTimers();
         requestRedraw();
     }
@@ -1447,16 +1579,9 @@ struct CandidateWindow::Impl {
         case WM_POINTERACTIVATE:
             return PA_NOACTIVATE; // nor a touch or a pen (SampleIME answers the same)
         case WM_NCHITTEST:
-            // The shadow around the glass lets clicks through to the window below.
-            if (glyphFrame) {
-                // The strip is clickable; its hard drop shadow (the window's right and bottom edge) lets clicks through.
-                POINT at{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-                ScreenToClient(hwnd, &at);
-                return at.x < glyphStripPx.cx && at.y < glyphStripPx.cy ? HTCLIENT : HTTRANSPARENT;
-            }
-            return coversPoint(layout, screenDips(lp)) ? HTCLIENT : HTTRANSPARENT;
+            // The shadow around the window lets clicks through to the window below.
+            return !hint && coversPoint(layout, screenDips(lp)) ? HTCLIENT : HTTRANSPARENT;
         case WM_MOUSEMOVE: {
-            if (glyphFrame) return 0; // the strip has no hover look: nothing to redraw
             const Hit hit = hitTest(layout, clientDips(lp));
             std::optional<std::size_t> next;
             if (hit.kind == HitKind::Candidate) next = hit.index;
@@ -1481,23 +1606,22 @@ struct CandidateWindow::Impl {
             }
             return 0;
         case WM_LBUTTONDOWN:
-            pressed = hitAtClient(lp);
+            pressed = hitTest(layout, clientDips(lp));
             SetCapture(hwnd);
-            if (pressed.kind == HitKind::Candidate && !glyphFrame) requestRedraw();
+            if (pressed.kind == HitKind::Candidate) requestRedraw();
             return 0;
         case WM_LBUTTONUP: {
             const Hit down = pressed;
             pressed = {};
             if (GetCapture() == hwnd) ReleaseCapture();
-            if (down.kind == HitKind::Candidate && !glyphFrame) requestRedraw();
-            const Hit hit = hitAtClient(lp);
+            if (down.kind == HitKind::Candidate) requestRedraw();
+            const Hit hit = hitTest(layout, clientDips(lp));
             if (down.kind == HitKind::None || hit.kind != down.kind || hit.index != down.index) return 0;
             // A callback may update, move or hide the window; nothing below touches state.
             switch (hit.kind) {
             case HitKind::Candidate: if (callbacks.choose) callbacks.choose(hit.index); break;
-            case HitKind::Expand: if (callbacks.toggleExpanded) callbacks.toggleExpanded(); break;
-            case HitKind::PrevPage: if (callbacks.page) callbacks.page(-1); break;
-            case HitKind::NextPage: if (callbacks.page) callbacks.page(+1); break;
+            case HitKind::Arrow: list->open(!list->isOpen()); listChanged(); break;
+            case HitKind::Tab: list->sift(layout.list.tabs[hit.index]); listChanged(); break;
             case HitKind::Mimimo: pet(true); break;
             case HitKind::Momo: if (pet(false) && callbacks.toggleScript) callbacks.toggleScript(); break;
             case HitKind::None: break;
@@ -1511,11 +1635,14 @@ struct CandidateWindow::Impl {
             }
             return 0;
         case WM_MOUSEWHEEL: {
-            // One page per notch; precision wheels add up to a notch first.
+            // One row a notch; precision wheels add up to a notch first.
             wheel += GET_WHEEL_DELTA_WPARAM(wp);
-            int pages = wheel / WHEEL_DELTA;
-            wheel -= pages * WHEEL_DELTA;
-            for (; pages != 0 && shown && callbacks.page; pages += pages > 0 ? -1 : 1) callbacks.page(pages > 0 ? -1 : +1);
+            const int rows = wheel / WHEEL_DELTA;
+            wheel -= rows * WHEEL_DELTA;
+            if (rows != 0 && shown && layout.list.track) {
+                list->scroll(-rows);
+                listChanged();
+            }
             return 0;
         }
         case WM_SETCURSOR: {
@@ -1523,18 +1650,17 @@ struct CandidateWindow::Impl {
             POINT p{0, 0};
             Hit hit;
             if (GetCursorPos(&p) && ScreenToClient(hwnd, &p))
-                hit = hitAtClient(MAKELPARAM(static_cast<WORD>(static_cast<short>(p.x)), static_cast<WORD>(static_cast<short>(p.y))));
+                hit = hitTest(layout, clientDips(MAKELPARAM(static_cast<WORD>(static_cast<short>(p.x)), static_cast<WORD>(static_cast<short>(p.y)))));
             SetCursor(LoadCursorW(nullptr, hit.kind != HitKind::None ? IDC_HAND : IDC_ARROW));
             return TRUE;
         }
         case WM_TIMER:
-            if (wp == kGlyphTick) onGlyphTimer();
-            else onTimer(wp);
+            onTimer(wp);
             return 0;
         case WM_SETTINGCHANGE:
             settingsChanged();
             // The taskbar moved or resized: place the window again.
-            if (wp == SPI_SETWORKAREA && shown && haveCaret && !rendering) showNear(RECT(caret));
+            if (wp == SPI_SETWORKAREA && shown && haveCaret && !rendering && !hint) showNear(RECT(caret));
             return 0;
         case WM_THEMECHANGED:
         case WM_SYSCOLORCHANGE:
@@ -1544,7 +1670,7 @@ struct CandidateWindow::Impl {
         case WM_DPICHANGED:
             // The scale and the work area are read again from the caret's
             // monitor. While a frame is being presented that has just happened.
-            if (shown && haveCaret && !rendering) showNear(RECT(caret));
+            if (shown && haveCaret && !rendering && !hint) showNear(RECT(caret));
             return 0;
         case WM_ERASEBKGND:
             return 1;
@@ -1597,33 +1723,20 @@ CandidateWindow::~CandidateWindow() { impl_->destroy(); }
 
 bool CandidateWindow::valid() const { return impl_->valid(); }
 
-namespace {
-bool sameViewContent(const CandidateViewModel &a, const CandidateViewModel &b) {
-    return a.highlighted == b.highlighted && a.page == b.page && a.lastPage == b.lastPage &&
-           a.expanded == b.expanded && a.shiftNumbers == b.shiftNumbers && a.shape == b.shape &&
-           a.decorations == b.decorations && a.preedit == b.preedit && a.modeLabel == b.modeLabel &&
-           a.candidates == b.candidates && a.japanese == b.japanese;
-}
-} // namespace
-
-void CandidateWindow::update(const CandidateViewModel &model) {
+void CandidateWindow::update(std::shared_ptr<CandidateList> list, unsigned seated) {
     Impl &m = *impl_;
-    if (m.hasModel && m.shown && sameViewContent(m.model, model)) return;
-    // Which key led here, for the strip's cats: the typed text grew or shrank (a letter, delete), the page or the
-    // highlight moved (←, →, Tab, page keys). The first model after the window was hidden is a letter.
-    m.pendingKey.reset();
-    if (!m.hadPreviousModel || !m.shown) m.pendingKey = GlyphKey::Letter;
-    else if (model.preedit != m.previousModel.preedit)
-        m.pendingKey = model.preedit.size() < m.previousModel.preedit.size() ? GlyphKey::Delete : GlyphKey::Letter;
-    else if (model.candidates != m.previousModel.candidates || model.highlighted != m.previousModel.highlighted)
-        m.pendingKey = GlyphKey::Other;
-    m.previousModel = model;
-    m.hadPreviousModel = true;
-    impl_->model = model;
-    impl_->hasModel = true;
-    if (impl_->hovered && *impl_->hovered >= model.candidates.size()) impl_->hovered.reset();
-    impl_->pressed = {};
-    if (impl_->shown) impl_->requestRedraw();
+    const bool other = list != m.list;
+    if (!other && m.shown && !m.hint && list->revision() == m.listRevision && seated == m.model.seated) return;
+    if (other) {
+        m.list = std::move(list);
+        m.stale = true;
+        m.listActs = 0;
+    }
+    m.model.seated = seated;
+    m.hovered.reset();
+    m.pressed = {};
+    if (m.hint) return; // showNear() puts the candidates in its place
+    if (m.shown) m.requestRedraw();
 }
 
 void CandidateWindow::setOwner(HWND window) { impl_->setOwner(window); }
@@ -1632,13 +1745,15 @@ void CandidateWindow::showNear(const RECT &caret) { impl_->showNear(caret); }
 
 void CandidateWindow::hide() { impl_->hide(); }
 
-bool CandidateWindow::visible() const { return impl_->shown; }
+bool CandidateWindow::visible() const { return impl_->shown && !impl_->hint; }
+
+void CandidateWindow::showModeHint(bool english, bool zhuyin, const RECT &caret) { impl_->showModeHint(english, zhuyin, caret); }
 
 void CandidateWindow::setOptions(const CandidateWindowOptions &options) {
     const bool assets = options.assetDirectory != impl_->options.assetDirectory;
     impl_->options = options;
     if (impl_->text) impl_->text->setFamily(impl_->fontFamily(), impl_->locale());
-    if (impl_->glyphText) impl_->glyphText->setSimplified(options.simplified);
+    impl_->stale = true;
     if (assets) {
         impl_->assetDir = options.assetDirectory.empty() ? moduleDirectory() + L"\\Assets" : options.assetDirectory;
         impl_->decoded.clear();
@@ -1650,9 +1765,7 @@ void CandidateWindow::setOptions(const CandidateWindowOptions &options) {
 
 const CandidateWindowOptions &CandidateWindow::options() const { return impl_->options; }
 
-void CandidateWindow::setJourney(std::int64_t committedCharacters) { impl_->journeyCharacters = committedCharacters; }
-
-bool CandidateWindow::glyphShown() const { return impl_->glyphFrame && impl_->shown; }
+void CandidateWindow::setJourney(std::int64_t committedCharacters) { impl_->place = mp_cand_place(committedCharacters); }
 
 void CandidateWindow::refreshSystemTheme() { impl_->settingsChanged(); }
 

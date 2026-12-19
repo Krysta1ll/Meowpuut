@@ -3,13 +3,13 @@
 
 namespace meowpuut {
 namespace {
-enum class Kind { Pass, Core, Choose, LiteralSpace };
+enum class Kind { Pass, Core, LiteralSpace };
 struct Action { Kind kind = Kind::Pass; std::int32_t value = 0; };
 
 // Mirrors the core's non-mutating key acceptance rules. Do not decode while
 // answering TSF's OnTestKeyDown: it can be called repeatedly for one event.
 bool acceptsCoreKey(std::string_view input, InputMode mode, std::int32_t key) {
-    if (key == 0xff55 || key == 0xff56 || key == 0xff1b || key == 0xff08 || key == 0xff0d)
+    if (key == 0xff1b || key == 0xff08 || key == 0xff0d)
         return !input.empty();
     if (key < 32 || key > 126) return false;
     const auto ch = static_cast<char>(key);
@@ -35,8 +35,6 @@ Action actionFor(const Session &session, InputMode mode, const KeyEvent &event) 
     if (!input.empty()) {
         if (!event.shift) {
             switch (vk) {
-            case 0x21: return core(0xff55);
-            case 0x22: return core(0xff56);
             case 0x1b: return core(0xff1b);
             case 0x08: return core(0xff08);
             case 0x0d: return core(0xff0d);
@@ -55,16 +53,29 @@ Action actionFor(const Session &session, InputMode mode, const KeyEvent &event) 
             default: return {};
             }
         }
-        if (vk >= 0x31 && vk <= (mode == InputMode::Pinyin ? 0x38u : 0x37u) &&
-            ((mode == InputMode::Pinyin && !event.shift) ||
-             (mode == InputMode::Zhuyin && event.shift))) {
-            const auto index = vk - 0x31;
-            return session.canChooseOnPage(index) ? Action{Kind::Choose, static_cast<std::int32_t>(index)} : Action{};
-        }
     }
     if (event.shift || event.printable < 0x20 || event.printable > 0x7e) return {};
     return core(event.printable);
 }
+}
+
+std::uint32_t windowKey(const KeyEvent &event) {
+    if (event.control || event.alt || event.win) return 0;
+    switch (event.vk) {
+    case 0x09: return 0xff09; // Tab
+    case 0x0d: return 0xff0d; // Enter
+    case 0x1b: return 0xff1b; // Esc
+    case 0x20: return ' ';
+    case 0x21: return 0xff55; // Page Up, Page Down
+    case 0x22: return 0xff56;
+    case 0x25: return 0xff51; // left, up, right, down
+    case 0x26: return 0xff52;
+    case 0x27: return 0xff53;
+    case 0x28: return 0xff54;
+    default: break;
+    }
+    if (event.vk >= 0x31 && event.vk <= 0x39) return event.vk;
+    return static_cast<unsigned char>(event.printable);
 }
 
 bool canHandleKey(const Session &session, InputMode mode, const KeyEvent &event) {
@@ -74,7 +85,6 @@ bool handleKey(Session &session, InputMode mode, const KeyEvent &event) {
     const auto action = actionFor(session, mode, event);
     switch (action.kind) {
     case Kind::Core: return session.key(action.value);
-    case Kind::Choose: return session.chooseOnPage(static_cast<std::size_t>(action.value));
     case Kind::LiteralSpace: return session.commitLiteralWithSpace();
     case Kind::Pass: return false;
     }

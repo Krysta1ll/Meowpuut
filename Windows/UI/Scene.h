@@ -30,7 +30,7 @@ struct Paint {
 // A cat's picture (catArt in CandidateLayout.h, or the festival's when the
 // scene is `dressed`), or the festival's ornament cluster.
 enum class Sprite { Mimimo, Momo, Ornament };
-enum class TextAlign { Leading, Center, Trailing };
+enum class TextAlign { Leading, Trailing };
 
 struct DrawCommand {
     enum class Kind {
@@ -40,13 +40,17 @@ struct DrawCommand {
         PushClip,       // clip to outline `path` until the matching PopClip
         PushClipOut,    // clip to everything outside outline `path`
         PushClipOvals,  // clip to the ellipses inscribed in `ovals`, moved by `transform`
+        PushClipRect,   // clip to `rect`
         PopClip,
+        PushFade,       // draws at `opacity`, moved by `transform`, until PopFade
+        PopFade,
         StrokeLine,     // open polyline `points`, `width`, round caps and joins
         FillRoundRect,  // `rect` with corner `radius`
         FillEllipse,    // inscribed in `rect`, turned `rotation` degrees about its centre
         Image,          // `sprite` stretched to `rect` at `opacity`, blurred by `blur`, moved by `transform`;
                         // with a `tint` (alpha > 0) only its shape is drawn, in that colour
-        Text            // one line of `text`; `x` is its leading edge, centre or trailing edge
+        Picture,        // the place 字景 has reached (mp_cand_picture) fills `rect`; the window lays it on afterwards
+        Text            // one line of `text` in `face`; `x` is its leading or trailing edge
     };
     Kind kind = Kind::FillPath;
     std::size_t path = 0;             // index into Scene::outlines
@@ -61,8 +65,8 @@ struct DrawCommand {
     Color tint{0, 0, 0, 0};
     std::vector<RectF> ovals;
     std::string text;
-    float x = 0, baseline = 0, size = 0;
-    bool medium = false;              // font weight 500 instead of 400
+    float x = 0, baseline = 0;
+    TextFace face;
     TextAlign align = TextAlign::Leading;
 };
 
@@ -75,9 +79,19 @@ struct Scene {
 
 Scene buildScene(const CandidateLayout &layout, const CandidateViewModel &model, const Theme &theme);
 
+// The small note by the caret after 中 and 英 change places.
+struct ModeHint {
+    std::string big, small; // 中 and 拼音 or 注音, or 英 alone
+    TextFace bigFace, smallFace;
+    float bigWidth = 0, smallWidth = 0;
+};
+Scene buildModeHint(const ModeHint &note, const Theme &theme);
+
 // Baseline below a text line's visual centre, as a fraction of the font size.
 constexpr float kIdeographCenterToBaseline = 0.37f;
 constexpr float kDigitCenterToBaseline = 0.36f;
+// 俐方體 stands 10 of its 12 pixels over the baseline.
+constexpr float kPixelCenterToBaseline = 1.0f / 3;
 
 // The warm light round 米米莫 in dark appearance: Gaussian sigma in DIPs (the
 // iOS keyboard's 2.2 pt shadow radius), colour.

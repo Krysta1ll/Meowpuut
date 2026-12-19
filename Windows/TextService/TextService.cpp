@@ -42,7 +42,6 @@
 #include "../Keyboard.h"
 #include "../Session.h"
 #include "../UI/CandidateWindow.h"
-#include "../UI/SnapshotAdapter.h"
 #include "TsfDeclarations.h"
 
 #include <algorithm>
@@ -475,9 +474,8 @@ struct ContextState {
     std::wstring pending;  // committed text not yet in the document, oldest first
     std::wstring preedit;  // what the composition should show
     std::wstring written;  // what it shows now
-    Snapshot last;         // the latest snapshot, its commit taken out
-    std::size_t highlighted = 0;
-    bool expanded = false;
+    // The candidates and the rules of their window; shared with the window while it shows them.
+    std::shared_ptr<CandidateList> list = std::make_shared<CandidateList>();
     RECT caret{};
     bool haveCaret = false;
     // The composition origin for the desk pulse: where the reading starts, read
@@ -488,13 +486,12 @@ struct ContextState {
     DWORD layoutCookie = TF_INVALID_COOKIE; // ITfTextLayoutSink on this context
 };
 
-// Ignore eats a key and does nothing. FinishThenPass ends the reading and
+// Window is a key of the candidate window (mp_cand_key). Ignore eats a key and does nothing. FinishThenPass ends the reading and
 // lets the key go on to the program.
-enum class Act { Pass, Engine, Move, Expand, Collapse, Choose, Finish, Insert, Literal, Ignore, FinishThenPass };
+enum class Act { Pass, Engine, Window, Choose, Finish, Insert, Literal, Ignore, FinishThenPass };
 struct Plan {
     Act act = Act::Pass;
     KeyEvent event{0, 0};
-    int delta = 0;
     wchar_t text = 0;
 };
 
@@ -727,10 +724,8 @@ HICON modeIcon(bool english) {
 // on this thread (TSF is apartment threaded).
 //
 // The element holds a copy of what it last published, so the application reads exactly the list
-// it was told about and nothing reaches the Service after Deactivate. The list is the page on
-// screen: the engine pages for itself and does not expose the candidates of other pages, so
-// there is one page, starting at 0, and paging (Page Down, the number keys' page) replaces the
-// strings. The candidate strings go only to the application this service is loaded in, as TSF
+// it was told about and nothing reaches the Service after Deactivate. The list is the window's
+// closed row, one page starting at 0: a program that draws it has no panel for the rest. The candidate strings go only to the application this service is loaded in, as TSF
 // intends; nothing else leaves.
 class CandidateElement final : public ITfCandidateListUIElementBehavior, public Object {
 public:
@@ -740,7 +735,7 @@ public:
     explicit CandidateElement(Service *owner) : owner_(owner) {}
     void detach() { owner_ = nullptr; }
 
-    // Takes the page on screen; returns the TF_CLUIE_* parts that changed (all of them the first time).
+    // Takes the closed row; returns the TF_CLUIE_* parts that changed (all of them the first time).
     DWORD publish(std::vector<std::wstring> strings, UINT selection, ITfDocumentMgr *documentMgr) {
         DWORD changed = published_ ? 0 : kAll;
         if (strings.size() != strings_.size()) changed |= TF_CLUIE_COUNT;
@@ -848,8 +843,9 @@ private:
 
 class EditSession final : public ITfEditSession, public Object {
 public:
-    // caretOnly: read where the reading is and place the window, change nothing.
-    EditSession(Service *service, std::shared_ptr<ContextState> state, bool caretOnly = false);
+    // Caret: read where the reading is and place the window. Hint: show 中 or 英 at the caret. Both change nothing.
+    enum class Kind { Write, Caret, Hint };
+    EditSession(Service *service, std::shared_ptr<ContextState> state, Kind kind = Kind::Write);
     ~EditSession() override;
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override {
         if (!out) return E_POINTER;
@@ -865,7 +861,7 @@ public:
 private:
     Service *service_;
     std::shared_ptr<ContextState> state_;
-    bool caretOnly_;
+    Kind kind_;
 };
 
 class Service final : public ITfTextInputProcessorEx,
@@ -1124,9 +1120,7 @@ public:
                 s.composition.reset();
                 s.written.clear();
                 s.preedit.clear();
-                s.last = {};
-                s.highlighted = 0;
-                s.expanded = false;
+                s.list->clear();
                 s.originStale = true;
                 if (s.session) s.session->clear();
                 if (entry.second == active_) hideWindow();
@@ -1170,7 +1164,7 @@ public:
         try {
             if (code != TF_LC_CHANGE || !active_ || active_->context.get() != context || !active_->composition)
                 return S_OK;
-            auto *edit = new EditSession(this, active_, true);
+            auto *edit = new EditSession(this, active_, EditSession::Kind::Caret);
             HRESULT inner = S_OK;
             context->RequestEditSession(clientId_, edit, TF_ES_ASYNCDONTCARE | TF_ES_READ, &inner);
             edit->Release();
@@ -1232,19 +1226,24 @@ public:
     void edited(const std::shared_ptr<ContextState> &s) {
         if (s == active_) showWindow(*s);
     }
+    void hint(const ContextState &s) {
+        ensureWindow();
+        if (window_ && s.haveCaret) window_->showModeHint(english_, mode_ == InputMode::Zhuyin, s.caret);
+    }
 
     // From the taskbar's mode button.
     bool english() const { return english_; }
     bool simplified() const { return simplified_; }
     bool mixedJapanese() const { return storedMixedJapanese(); }
     void toggleMixedJapanese() { storeMixedJapanese(!storedMixedJapanese()); }
+    ui::CandidateTextSize candidateTextSize() {
+        ui::loadCandidateSettings(settings_);
+        return settings_.textSize;
+    }
     void chooseCandidateTextSize(ui::CandidateTextSize size) {
         ui::saveCandidateTextSize(size);
-        if (window_) {
-            auto options = window_->options();
-            options.textSize = size;
-            window_->setOptions(options);
-        }
+        settings_.textSize = size;
+        if (window_) window_->setOptions(settings_);
     }
     // 清除打字紀錄…: asks, then clears the ledger for every program (the epoch rises, so another
     // process's later write cannot bring the old numbers back).
@@ -1279,21 +1278,19 @@ public:
         }
     }
     bool ownWindowShown() const { return !hostDraws_ && window_ && window_->visible(); }
-    // SetSelection moves the highlight (← →), Finalize takes the highlighted candidate (Enter),
-    // Abort cancels the reading (Esc on the bar). A call from inside the program's own UI element
+    // SetSelection moves the selection (← →), Finalize takes the selected candidate (Enter),
+    // Abort cancels the reading (Esc). A call from inside the program's own UI element
     // sink is refused: TSF does not allow the nested Begin/Update/EndUIElement it would cause.
     HRESULT elementSelect(UINT index) {
         return fromElement([&](const std::shared_ptr<ContextState> &s) {
-            if (index >= s->last.candidates.size()) return E_INVALIDARG;
-            s->highlighted = index;
+            if (!s->list->select(index)) return E_INVALIDARG;
             showWindow(*s);
             return S_OK;
         });
     }
     HRESULT elementFinalize() {
         return fromElement([&](const std::shared_ptr<ContextState> &s) {
-            const auto count = s->last.candidates.size();
-            if (count == 0 || !s->session->chooseOnPage(std::min(s->highlighted, count - 1))) return E_FAIL;
+            if (!chooseSelected(*s)) return E_FAIL;
             deliver(s);
             return S_OK;
         });
@@ -1355,10 +1352,11 @@ private:
             const bool wantJapanese = mode_ == InputMode::Pinyin && storedMixedJapanese();
             const bool stale = s.session && s.mode == mode_ && s.builtWithJapanese != wantJapanese;
             if (!s.session || s.mode != mode_ || stale) {
+                s.list->clear(); // it holds the old session's candidates
+                s.list->setInput(mode_ == InputMode::Zhuyin, simplified_);
                 s.session = makeSession(mode_, simplified_, wantJapanese);
                 s.mode = mode_;
                 s.builtWithJapanese = wantJapanese;
-                s.last = {};
             }
         }
         return s.session ? &s : nullptr;
@@ -1383,7 +1381,6 @@ private:
         if (!composing && (GetKeyState(VK_CAPITAL) & 1)) return {};
         Plan p;
         p.event = keyEvent(vk, lp);
-        const auto count = s->last.candidates.size();
         // A shortcut such as Ctrl+Enter acts on the text: the reading is ended
         // first, as macOS does through commitComposition.
         if (p.event.control || p.event.alt || p.event.win) {
@@ -1395,37 +1392,21 @@ private:
             p.act = Act::Literal;
             return p;
         }
-        if (composing && count > 0 && !p.event.shift) {
-            const auto act = [&](Act a, int delta = 0) {
-                p.act = a;
-                p.delta = delta;
-                return p;
-            };
-            switch (vk) {
-            case VK_LEFT: return act(Act::Move, -1);
-            case VK_RIGHT: return act(Act::Move, +1);
-            case VK_TAB: return act(Act::Move, +1);
-            case VK_UP: return s->expanded ? act(Act::Collapse) : act(Act::Move, -1);
-            case VK_DOWN: return s->expanded ? act(Act::Move, +1) : act(Act::Expand);
-            case VK_ESCAPE:
-                if (s->expanded) return act(Act::Collapse);
-                break;
-            case VK_RETURN: return act(Act::Choose);
-            case VK_SPACE:
-                // Pinyin: Space takes the highlighted candidate (macOS does the
-                // same). Zhuyin: Space is the first tone, and after a tone it
-                // takes the candidate and ends the reading.
-                if (mode_ == InputMode::Pinyin) return act(Act::Choose);
-                if (std::string_view(" 6347").find(session.input().back()) != std::string_view::npos)
-                    return act(Act::Finish);
-                break;
-            default: break;
-            }
-        }
-        if (composing && count > 0 && p.event.shift && vk == VK_TAB) {
-            p.act = Act::Move;
-            p.delta = -1;
+        if (composing && s->list->takes(windowKey(p.event), p.event.shift)) {
+            p.act = Act::Window;
             return p;
+        }
+        if (composing && !s->list->empty() && !p.event.shift) {
+            // Return, and Pinyin's Space, take the selected candidate. Zhuyin: Space is the first
+            // tone, and after a tone it takes the candidate and ends the reading.
+            if (vk == VK_RETURN || (vk == VK_SPACE && mode_ == InputMode::Pinyin)) {
+                p.act = Act::Choose;
+                return p;
+            }
+            if (vk == VK_SPACE && std::string_view(" 6347").find(session.input().back()) != std::string_view::npos) {
+                p.act = Act::Finish;
+                return p;
+            }
         }
         if (canHandleKey(session, mode_, p.event)) {
             p.act = Act::Engine;
@@ -1442,7 +1423,7 @@ private:
             p.text = static_cast<wchar_t>(p.event.printable);
             return p;
         }
-        if (composing && (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN)) {
+        if (composing && (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN || vk == VK_PRIOR || vk == VK_NEXT)) {
             // No caret moves inside the reading (macOS keeps these too).
             p.act = Act::Ignore;
             return p;
@@ -1455,22 +1436,20 @@ private:
     void perform(const std::shared_ptr<ContextState> &state, const Plan &p) {
         ContextState &s = *state;
         Session &session = *s.session;
-        if (!session.hasComposition()) syncSimplified();
-        const auto count = s.last.candidates.size();
+        if (!session.hasComposition()) readSettings(s);
         switch (p.act) {
         case Act::Engine: handleKey(session, mode_, p.event); break;
-        case Act::Move:
-            s.highlighted = (std::min(s.highlighted, count - 1) + (p.delta > 0 ? 1 : count - 1)) % count;
+        case Act::Window: {
+            const auto outcome = s.list->key(windowKey(p.event), p.event.shift);
+            if (outcome.chosen) {
+                session.choose(s.list->item(*outcome.chosen));
+                break;
+            }
             active_ = state;
             showWindow(s);
             return;
-        case Act::Expand:
-        case Act::Collapse:
-            s.expanded = p.act == Act::Expand;
-            active_ = state;
-            showWindow(s);
-            return;
-        case Act::Choose: session.chooseOnPage(std::min(s.highlighted, count - 1)); break;
+        }
+        case Act::Choose: chooseSelected(s); break;
         case Act::Finish: finish(s); break;
         case Act::Insert: finish(s); break;
         case Act::Literal: {
@@ -1491,13 +1470,17 @@ private:
         deliver(state, p.act == Act::Insert ? std::wstring(1, p.text) : std::wstring());
     }
 
-    // Takes the highlighted candidate, then the first candidate of whatever
+    bool chooseSelected(ContextState &s) {
+        const auto selected = s.list->selected();
+        return selected && s.session->choose(s.list->item(*selected));
+    }
+
+    // Takes the selected candidate, then the first candidate of whatever
     // is left, until the reading is used up.
     void finish(ContextState &s) {
         Session &session = *s.session;
         if (!session.hasComposition()) return;
-        const auto count = s.last.candidates.size();
-        if (count > 0) session.chooseOnPage(std::min(s.highlighted, count - 1));
+        chooseSelected(s);
         for (int i = 0; i < 64 && session.hasComposition(); ++i) session.commit();
         if (session.hasComposition()) session.commitLiteralWithSpace();
     }
@@ -1525,15 +1508,12 @@ private:
     // session to write it and the new reading.
     void deliver(const std::shared_ptr<ContextState> &state, const std::wstring &tail = {}, bool now = false) {
         ContextState &s = *state;
-        Snapshot snapshot = s.session->takeSnapshot();
+        const Snapshot snapshot = s.session->takeSnapshot(s.list->count());
         s.pending += widen(snapshot.committed) + tail;
         // Counted once, here, when the text enters the queue; a retried write never comes back through this.
         recordCommit(s, snapshot.committed, tail);
-        if (snapshot.input != s.last.input || snapshot.page != s.last.page) s.highlighted = 0;
-        if (!snapshot.committed.empty() || !tail.empty() || snapshot.input.empty()) s.expanded = false;
-        snapshot.committed.clear();
         s.preedit = widen(snapshot.preedit);
-        s.last = std::move(snapshot);
+        s.list->sync(snapshot, s.session->core(), !snapshot.committed.empty() || !tail.empty());
         // A new reading may start anywhere: wait for the edit session to say where.
         if (!s.composition) s.haveCaret = false;
         active_ = state;
@@ -1598,6 +1578,13 @@ private:
         }
         english_ = !english_;
         if (button_) button_->changed();
+        if (context && usable(context) && !uiElementOnly_) {
+            // Where the caret is can only be read in an edit session.
+            auto *edit = new EditSession(this, std::make_shared<ContextState>(context), EditSession::Kind::Hint);
+            HRESULT inner = S_OK;
+            context->RequestEditSession(clientId_, edit, TF_ES_ASYNCDONTCARE | TF_ES_READ, &inner);
+            edit->Release();
+        }
     }
 
     void setMode(InputMode next) {
@@ -1618,8 +1605,8 @@ private:
         for (auto &entry : states_) {
             ContextState &s = *entry.second;
             if (!s.composition && s.pending.empty() && s.session && !s.session->hasComposition()) {
+                s.list->clear();
                 s.session.reset();
-                s.last = {};
             }
         }
     }
@@ -1644,17 +1631,26 @@ private:
     void applySimplified(bool on) {
         simplified_ = on;
         for (auto &entry : states_)
-            if (entry.second->session) entry.second->session->setSimplified(on);
+            if (entry.second->session) {
+                entry.second->session->setSimplified(on);
+                entry.second->list->setInput(entry.second->mode == InputMode::Zhuyin, on);
+            }
         if (window_) {
             auto options = window_->options();
             options.simplified = on;
             window_->setOptions(options);
         }
     }
-    // Another program may have switched; a new reading follows it.
-    void syncSimplified() {
+    // Another program may have switched, or the companion changed the window: a new reading follows.
+    void readSettings(ContextState &s) {
         const bool stored = storedSimplified();
         if (stored != simplified_) applySimplified(stored);
+        ui::loadCandidateSettings(settings_);
+        s.list->setCount(settings_.count);
+        if (window_) {
+            settings_.simplified = simplified_;
+            window_->setOptions(settings_);
+        }
     }
     void toggleSimplified() {
         applySimplified(!simplified_);
@@ -1679,69 +1675,42 @@ private:
 
     void ensureWindow() {
         if (window_ || !activated_) return;
-        ui::CandidateWindowOptions options;
-        options.simplified = simplified_;
-        options.assetDirectory = packageFolder(L"Assets").wstring();
+        ui::loadCandidateSettings(settings_);
+        settings_.simplified = simplified_;
+        settings_.assetDirectory = packageFolder(L"Assets").wstring();
         ui::CandidateWindowCallbacks callbacks;
-        callbacks.choose = [this](std::size_t index) {
+        callbacks.choose = [this](std::size_t item) {
             fromWindow([&](const std::shared_ptr<ContextState> &s) {
-                if (s->session->chooseOnPage(index)) deliver(s);
+                if (s->session->choose(s->list->item(item))) deliver(s);
             });
         };
-        callbacks.page = [this](int direction) {
-            fromWindow([&](const std::shared_ptr<ContextState> &s) {
-                if (s->session->key(direction < 0 ? 0xff55 : 0xff56)) deliver(s);
-            });
-        };
-        callbacks.toggleExpanded = [this] {
-            fromWindow([&](const std::shared_ptr<ContextState> &s) {
-                s->expanded = !s->expanded;
-                showWindow(*s);
-            });
-        };
+        callbacks.changed = [this] { fromWindow([&](const std::shared_ptr<ContextState> &s) { showWindow(*s); }); };
         callbacks.toggleScript = [this] { fromWindow([&](const std::shared_ptr<ContextState> &) { toggleSimplified(); }); };
-        window_ = std::make_unique<ui::CandidateWindow>(static_cast<HINSTANCE>(g_module), options, std::move(callbacks));
+        window_ = std::make_unique<ui::CandidateWindow>(static_cast<HINSTANCE>(g_module), settings_, std::move(callbacks));
     }
 
     // Shows the active context's candidates: through the UI element always, and in our own window
     // unless the program draws them itself.
     void showWindow(ContextState &s) {
         if (!activated_ || &s != active_.get()) return;
-        if (!s.session || !s.session->hasComposition() || s.last.candidates.empty()) {
+        if (!s.session || !s.session->hasComposition() || s.list->empty()) {
             hideWindow();
             return;
         }
         presentElement(s);
         if (uiElementOnly_ || hostDraws_) {
+            s.list->setPlain(true); // the program shows the row it is given, and no panel
             hideOwnWindow();
             return;
         }
         ensureWindow();
         if (!window_ || !window_->valid()) return;
         window_->setOwner(ownerWindow(s));
-        if (!window_->visible()) {
-            // The settings the companion writes are read when a composition starts: a change shows at the next one.
-            const auto stored = ui::loadCandidateTextSize();
-            const auto skin = ui::loadCandidateSkin();
-            if (stored != window_->options().textSize || skin != window_->options().skin) {
-                auto options = window_->options();
-                options.textSize = stored;
-                options.skin = skin;
-                window_->setOptions(options);
-            }
-            // 字景 shows the app's place: how far the ledger says the journey has gone (characters committed).
-            if (skin == ui::CandidateSkin::Glyph) window_->setJourney(static_cast<std::int64_t>(PetLedger::shared().committedGraphemes()));
-        }
-        ui::CandidateWindowState view;
-        view.highlighted = s.highlighted;
-        view.expanded = s.expanded;
-        view.zhuyin = s.mode == InputMode::Zhuyin;
-        view.simplified = simplified_;
-        ui::CandidateViewModel model = ui::makeViewModel(s.last, view, window_->options().shape);
+        // 字景 shows the place the journey has reached: the characters committed so far.
+        if (!window_->visible()) window_->setJourney(static_cast<std::int64_t>(PetLedger::shared().committedGraphemes()));
         // FINAL.md §4.2 乙: while 米米莫 walks on your window's top edge with the desk (貓窩), only 莫莫
         // sits on the glass; both when the desk is not running. One shared-memory read, no wait.
-        model.seated = pulse::Client::shared().glassCats();
-        window_->update(model);
+        window_->update(s.list, pulse::Client::shared().glassCats());
         if (s.haveCaret) window_->showNear(s.caret);
     }
 
@@ -1779,9 +1748,10 @@ private:
         if (notifying_) return;
         try {
             std::vector<std::wstring> strings;
-            strings.reserve(s.last.candidates.size());
-            for (const auto &candidate : s.last.candidates) strings.push_back(widen(candidate));
-            const UINT selection = static_cast<UINT>(std::min(s.highlighted, strings.size() - 1));
+            const std::size_t count = std::min(s.list->count(), s.list->items().size()); // the closed row
+            strings.reserve(count);
+            for (std::size_t i = 0; i < count; ++i) strings.push_back(widen(s.list->item(i).text));
+            const UINT selection = static_cast<UINT>(std::min(s.list->selected().value_or(0), count - 1));
             Ref<ITfDocumentMgr> documentMgr;
             if (FAILED(s.context->GetDocumentMgr(documentMgr.put()))) documentMgr.reset();
             if (element_) {
@@ -1960,7 +1930,7 @@ private:
                 in.originY = s->origin.top;
                 in.lineHeight = s->origin.bottom - s->origin.top;
             }
-            in.expanded = s->expanded;
+            in.expanded = s->list->isOpen();
             // The candidate window opened above the line when there was no room below.
             RECT box{};
             const HWND popup = window_ && window_->visible() ? window_->hwnd() : nullptr;
@@ -1986,6 +1956,7 @@ private:
     std::unordered_map<ITfContext *, std::shared_ptr<ContextState>> states_;
     std::shared_ptr<ContextState> active_; // the context whose candidates are on screen
     std::unique_ptr<ui::CandidateWindow> window_;
+    ui::CandidateWindowOptions settings_;
     // UI-less mode.
     bool uiElementOnly_ = false;     // TF_TMF_UIELEMENTENABLEDONLY: never our own window
     Ref<CandidateElement> element_;  // between BeginUIElement and EndUIElement
@@ -2031,7 +2002,7 @@ HRESULT ModeButton::InitMenu(ITfMenu *menu) {
     menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);
     constexpr const wchar_t *sizes[] = {L"候選字級：小", L"候選字級：標準", L"候選字級：大"};
     constexpr const wchar_t *simplifiedSizes[] = {L"候选字号：小", L"候选字号：标准", L"候选字号：大"};
-    const auto selectedSize = static_cast<UINT>(ui::loadCandidateTextSize());
+    const auto selectedSize = static_cast<UINT>(owner_->candidateTextSize());
     for (UINT i = 0; i < 3; ++i) {
         const auto label = simplified ? simplifiedSizes[i] : sizes[i];
         menu->AddMenuItem(3 + i, i == selectedSize ? TF_LBMENUF_RADIOCHECKED : 0,
@@ -2058,17 +2029,18 @@ HRESULT ModeButton::GetIcon(HICON *icon) {
     return *icon ? S_OK : E_FAIL;
 }
 
-EditSession::EditSession(Service *service, std::shared_ptr<ContextState> state, bool caretOnly)
-    : service_(service), state_(std::move(state)), caretOnly_(caretOnly) {
+EditSession::EditSession(Service *service, std::shared_ptr<ContextState> state, Kind kind)
+    : service_(service), state_(std::move(state)), kind_(kind) {
     service_->AddRef();
 }
 EditSession::~EditSession() { service_->Release(); }
 HRESULT EditSession::DoEditSession(TfEditCookie cookie) {
     try {
         HRESULT result = S_OK;
-        if (caretOnly_) Service::locate(cookie, *state_);
-        else result = service_->write(cookie, *state_);
-        service_->edited(state_);
+        if (kind_ == Kind::Write) result = service_->write(cookie, *state_);
+        else Service::locate(cookie, *state_);
+        if (kind_ == Kind::Hint) service_->hint(*state_);
+        else service_->edited(state_);
         return result;
     } catch (...) {
         return E_FAIL;

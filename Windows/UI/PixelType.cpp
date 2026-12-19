@@ -1,12 +1,12 @@
 #ifdef _WIN32
-#include "GlyphText.h"
+#include "PixelType.h"
 
 #include <dwrite.h>
-#include <dwrite_1.h>
 
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <utility>
 #include <vector>
 
 namespace meowpuut::ui {
@@ -134,65 +134,19 @@ private:
     LONG refs_ = 1;
 };
 
-// Forwards the layout's glyph runs to the bitmap render target (white on black: the mask is read back from it).
-class MaskRenderer : public IDWriteTextRenderer {
-public:
-    MaskRenderer(IDWriteBitmapRenderTarget *target, IDWriteRenderingParams *params) : target_(target), params_(params) {}
-
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **object) override {
-        if (!object) return E_POINTER;
-        if (iid == __uuidof(IUnknown) || iid == __uuidof(IDWritePixelSnapping) || iid == __uuidof(IDWriteTextRenderer)) {
-            *object = static_cast<IDWriteTextRenderer *>(this);
-            return S_OK;
-        }
-        *object = nullptr;
-        return E_NOINTERFACE;
-    }
-    ULONG STDMETHODCALLTYPE AddRef() override { return 1; } // lives on the stack of raster()
-    ULONG STDMETHODCALLTYPE Release() override { return 1; }
-    HRESULT STDMETHODCALLTYPE IsPixelSnappingDisabled(void *, BOOL *disabled) override {
-        *disabled = FALSE;
-        return S_OK;
-    }
-    HRESULT STDMETHODCALLTYPE GetCurrentTransform(void *, DWRITE_MATRIX *m) override {
-        m->m11 = 1; m->m12 = 0; m->m21 = 0; m->m22 = 1; m->dx = 0; m->dy = 0;
-        return S_OK;
-    }
-    HRESULT STDMETHODCALLTYPE GetPixelsPerDip(void *, FLOAT *ppd) override {
-        *ppd = 1.0f;
-        return S_OK;
-    }
-    HRESULT STDMETHODCALLTYPE DrawGlyphRun(void *, FLOAT x, FLOAT y, DWRITE_MEASURING_MODE mode, const DWRITE_GLYPH_RUN *run,
-                                           const DWRITE_GLYPH_RUN_DESCRIPTION *, IUnknown *) override {
-        return target_->DrawGlyphRun(x, y, mode, run, params_, RGB(255, 255, 255), nullptr);
-    }
-    HRESULT STDMETHODCALLTYPE DrawUnderline(void *, FLOAT, FLOAT, const DWRITE_UNDERLINE *, IUnknown *) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE DrawStrikethrough(void *, FLOAT, FLOAT, const DWRITE_STRIKETHROUGH *, IUnknown *) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE DrawInlineObject(void *, FLOAT, FLOAT, IDWriteInlineObject *, BOOL, BOOL, IUnknown *) override { return S_OK; }
-
-private:
-    IDWriteBitmapRenderTarget *target_;
-    IDWriteRenderingParams *params_;
-};
-
 } // namespace
 
-struct DirectWriteGlyphText::Impl {
+struct PixelType::Impl {
     Ptr<IDWriteFactory> factory;
-    Ptr<IDWriteGdiInterop> interop;
     Ptr<IDWriteFontCollection> collection;
     Ptr<IDWriteFontFace> faceA, faceB;
-    Ptr<IDWriteRenderingParams> aliased;
-    Ptr<IDWriteBitmapRenderTarget> target;
     CollectionLoader *loader = nullptr;
-    int targetW = 0, targetH = 0;
-    std::wstring locale = L"zh-TW";
-    std::map<int, Ptr<IDWriteTextFormat>> formats; // by pixel size
-    std::map<std::string, double> widths;
+    std::map<std::pair<long, std::wstring>, Ptr<IDWriteTextFormat>> formats; // by size and locale
 
     ~Impl() {
-        target.reset();
         formats.clear();
+        faceA.reset();
+        faceB.reset();
         collection.reset();
         if (loader) {
             if (factory) factory->UnregisterFontCollectionLoader(loader);
@@ -217,26 +171,27 @@ struct DirectWriteGlyphText::Impl {
         return SUCCEEDED(face->GetGlyphIndices(&cp, 1, &g)) && g != 0;
     }
 
-    IDWriteTextFormat *format(int px) {
-        auto it = formats.find(px);
+    IDWriteTextFormat *format(float size, const std::wstring &locale) {
+        const auto key = std::pair(std::lround(size * 64), locale);
+        auto it = formats.find(key);
         if (it != formats.end()) return it->second.get();
         Ptr<IDWriteTextFormat> f;
         if (FAILED(factory->CreateTextFormat(kFamilyA, collection.get(), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                                             DWRITE_FONT_STRETCH_NORMAL, static_cast<FLOAT>(px), locale.c_str(), f.put())))
+                                             DWRITE_FONT_STRETCH_NORMAL, size, locale.c_str(), f.put())))
             return nullptr;
         f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         IDWriteTextFormat *raw = f.get();
-        formats.emplace(px, std::move(f));
+        formats.emplace(key, std::move(f));
         return raw;
     }
 
-    // One line at `px`, each code point in the first of Cubic 11 and Fusion Pixel that has it (else the system's fallback).
-    bool layout(std::string_view utf8, int px, IDWriteTextLayout **out) {
-        IDWriteTextFormat *f = format(px);
+    // One line, each code point in the first of Cubic 11 and Fusion Pixel that has it (else the system's fallback).
+    bool layout(std::string_view utf8, float size, const std::wstring &locale, IDWriteTextLayout **out) {
+        IDWriteTextFormat *f = format(size, locale);
         if (!f) return false;
         const std::wstring w = widen(utf8);
         if (w.empty()) return false;
-        if (FAILED(factory->CreateTextLayout(w.c_str(), static_cast<UINT32>(w.size()), f, 8192.0f, static_cast<FLOAT>(px * 2), out)))
+        if (FAILED(factory->CreateTextLayout(w.c_str(), static_cast<UINT32>(w.size()), f, 16384.0f, 512.0f, out)))
             return false;
         if (faceB) {
             for (UINT32 i = 0; i < w.size();) {
@@ -257,28 +212,13 @@ struct DirectWriteGlyphText::Impl {
         }
         return true;
     }
-
-    bool ensureTarget(int w, int h) {
-        if (target && w <= targetW && h <= targetH) return true;
-        w = std::max(w, targetW);
-        h = std::max(h, targetH);
-        target.reset();
-        if (FAILED(interop->CreateBitmapRenderTarget(nullptr, static_cast<UINT32>(w), static_cast<UINT32>(h), target.put()))) return false;
-        target->SetPixelsPerDip(1.0f);
-        Ptr<IDWriteBitmapRenderTarget1> t1;
-        if (SUCCEEDED(target->QueryInterface(__uuidof(IDWriteBitmapRenderTarget1), reinterpret_cast<void **>(t1.put()))))
-            t1->SetTextAntialiasMode(DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        targetW = w;
-        targetH = h;
-        return true;
-    }
 };
 
-DirectWriteGlyphText::DirectWriteGlyphText() : impl_(std::make_unique<Impl>()) {}
-DirectWriteGlyphText::~DirectWriteGlyphText() = default;
+PixelType::PixelType() : impl_(std::make_unique<Impl>()) {}
+PixelType::~PixelType() = default;
 
-std::unique_ptr<DirectWriteGlyphText> DirectWriteGlyphText::create(const std::wstring &fontDirectory) {
-    std::unique_ptr<DirectWriteGlyphText> self(new DirectWriteGlyphText());
+std::unique_ptr<PixelType> PixelType::create(const std::wstring &fontDirectory) {
+    std::unique_ptr<PixelType> self(new PixelType());
     Impl &m = *self->impl_;
     // Isolated: the collection loader is this factory's alone, whatever else the host program does with DirectWrite.
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown **>(m.factory.put()))))
@@ -297,88 +237,12 @@ std::unique_ptr<DirectWriteGlyphText> DirectWriteGlyphText::create(const std::ws
         return nullptr;
     if (!Impl::faceOf(m.collection.get(), kFamilyA, m.faceA.put())) return nullptr;
     Impl::faceOf(m.collection.get(), kFamilyB, m.faceB.put()); // optional
-    if (FAILED(m.factory->GetGdiInterop(m.interop.put()))) return nullptr;
-    // Aliased: every pixel is either covered or not, as the font's 12 px grid is drawn.
-    if (FAILED(m.factory->CreateCustomRenderingParams(1.0f, 0.0f, 0.0f, DWRITE_PIXEL_GEOMETRY_FLAT, DWRITE_RENDERING_MODE_ALIASED,
-                                                      m.aliased.put())))
-        return nullptr;
     return self;
 }
 
-void DirectWriteGlyphText::setSimplified(bool on) {
-    Impl &m = *impl_;
-    const std::wstring next = on ? L"zh-CN" : L"zh-TW";
-    if (next == m.locale) return;
-    m.locale = next;
-    m.formats.clear();
-}
-
-double DirectWriteGlyphText::measure(std::string_view utf8) {
-    Impl &m = *impl_;
-    const std::string key(utf8);
-    if (auto it = m.widths.find(key); it != m.widths.end()) return it->second;
-    double width = 0;
-    Ptr<IDWriteTextLayout> layout;
-    if (m.layout(utf8, 12, layout.put())) {
-        DWRITE_TEXT_METRICS metrics{};
-        if (SUCCEEDED(layout->GetMetrics(&metrics))) width = static_cast<double>(metrics.widthIncludingTrailingWhitespace);
-    }
-    if (m.widths.size() > 4096) m.widths.clear();
-    m.widths[key] = width;
-    return width;
-}
-
-bool DirectWriteGlyphText::raster(std::string_view utf8, unsigned k, GlyphMask &out) {
-    Impl &m = *impl_;
-    out = GlyphMask{};
-    const int px = 12 * static_cast<int>(std::max(1u, k));
-    Ptr<IDWriteTextLayout> layout;
-    if (!m.layout(utf8, px, layout.put())) return false;
-    DWRITE_TEXT_METRICS metrics{};
-    if (FAILED(layout->GetMetrics(&metrics))) return false;
-    DWRITE_LINE_METRICS line{};
-    UINT32 lines = 0;
-    layout->GetLineMetrics(&line, 1, &lines);
-    const int pad = px;                       // room for a glyph that leans out of its advance
-    const int baselineRow = px * 2;           // pixels above the baseline the bitmap holds
-    const int w = static_cast<int>(std::ceil(metrics.widthIncludingTrailingWhitespace)) + 2 * pad;
-    const int h = baselineRow + px * 2;
-    if (w <= 0 || w > 8192 || !m.ensureTarget(w, h)) return false;
-    HDC dc = m.target->GetMemoryDC();
-    BitBlt(dc, 0, 0, m.targetW, m.targetH, nullptr, 0, 0, BLACKNESS);
-    MaskRenderer renderer(m.target.get(), m.aliased.get());
-    const FLOAT baseline = lines > 0 ? line.baseline : static_cast<FLOAT>(px) * 10.0f / 12.0f;
-    if (FAILED(layout->Draw(nullptr, &renderer, static_cast<FLOAT>(pad), static_cast<FLOAT>(baselineRow) - baseline))) return false;
-
-    DIBSECTION ds{};
-    HGDIOBJ bitmap = GetCurrentObject(dc, OBJ_BITMAP);
-    if (!bitmap || GetObjectW(bitmap, sizeof ds, &ds) < static_cast<int>(sizeof(BITMAP)) || !ds.dsBm.bmBits || ds.dsBm.bmBitsPixel != 32)
-        return false;
-    const auto *bits = static_cast<const std::uint8_t *>(ds.dsBm.bmBits);
-    const int stride = ds.dsBm.bmWidthBytes, bw = ds.dsBm.bmWidth, bh = ds.dsBm.bmHeight;
-    const bool topDown = ds.dsBmih.biHeight < 0;
-    const auto at = [&](int x, int y) {
-        const int row = topDown ? y : bh - 1 - y;
-        const std::uint8_t *p = bits + static_cast<std::ptrdiff_t>(row) * stride + x * 4;
-        return std::max({p[0], p[1], p[2]}) >= 128;
-    };
-    int x0 = bw, y0 = bh, x1 = -1, y1 = -1;
-    const int rw = std::min(bw, m.targetW), rh = std::min(bh, m.targetH);
-    for (int y = 0; y < rh; ++y)
-        for (int x = 0; x < rw; ++x)
-            if (at(x, y)) {
-                x0 = std::min(x0, x); x1 = std::max(x1, x);
-                y0 = std::min(y0, y); y1 = std::max(y1, y);
-            }
-    if (x1 < 0) return true; // a blank line (a space): no pixels
-    out.left = x0 - pad;
-    out.top = y0 - baselineRow;
-    out.width = x1 - x0 + 1;
-    out.height = y1 - y0 + 1;
-    out.on.assign(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height), 0);
-    for (int y = 0; y < out.height; ++y)
-        for (int x = 0; x < out.width; ++x) out.on[static_cast<std::size_t>(y) * static_cast<std::size_t>(out.width) + static_cast<std::size_t>(x)] = at(x0 + x, y0 + y) ? 1 : 0;
-    return true;
+IDWriteTextLayout *PixelType::layout(std::string_view utf8, float size, const std::wstring &locale) {
+    IDWriteTextLayout *out = nullptr;
+    return impl_->layout(utf8, size, locale, &out) ? out : nullptr;
 }
 
 } // namespace meowpuut::ui

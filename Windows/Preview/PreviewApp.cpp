@@ -16,10 +16,11 @@
 //
 //   --at X,Y                 caret position in screen pixels
 //   --shape capsule|wave|cloud   --tone light|dark|system
-//   --text-size small|standard|large
+//   --skin paper|glass   --text-size small|standard|large   --count 5|7|9
+//   --vertical   --pixel   --no-picture
 //   --type <keys>            type ASCII keys through the session, or
-//   --candidates a,b,ja:c    a fixed page; "ja:" marks a Japanese candidate
-//   --preedit <text>  --highlight <n>  --page <n>  --more  --expanded
+//   --candidates a,b,ja:c    a fixed list; "ja:" marks a Japanese candidate
+//   --preedit <text>  --expanded  --hint (中 at the caret instead)
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -33,7 +34,6 @@
 #include "../Keyboard.h"
 #include "../Session.h"
 #include "../UI/CandidateWindow.h"
-#include "../UI/SnapshotAdapter.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -76,7 +76,8 @@ struct App {
     InputMode mode = InputMode::Pinyin;
     bool english = false;
     std::unique_ptr<ui::CandidateWindow> candidates;
-    ui::CandidateWindowState state;
+    std::shared_ptr<CandidateList> list = std::make_shared<CandidateList>();
+    bool simplified = false;
     Snapshot last;
     // The composition lives inline in the edit control: [start, start + length).
     DWORD compositionStart = 0, compositionLength = 0;
@@ -91,7 +92,7 @@ struct App {
         std::wstring title = L"\x55B5\x64B2\x5019\x9078\x7A97\x9810\x89BD \x2014 "; // 喵撲候選窗預覽 —
         if (english) title += L"English";
         else title += std::wstring(mode == InputMode::Pinyin ? L"\x62FC\x97F3" : L"\x6CE8\x97F3") + L" \x00B7 " +
-                      (state.simplified ? L"\x7B80" : L"\x7E41");
+                      (simplified ? L"\x7B80" : L"\x7E41");
         const auto outfit = candidates ? candidates->activeOutfitTitle() : std::wstring();
         if (!outfit.empty()) title += L"  (" + outfit + L")";
         SetWindowTextW(window, title.c_str());
@@ -142,32 +143,31 @@ struct App {
     }
 
     void refresh() {
-        auto snapshot = session().takeSnapshot();
-        if (snapshot.input != last.input || snapshot.page != last.page) state.highlighted = 0;
+        const auto snapshot = session().takeSnapshot(list->count());
         writeInline(snapshot.committed, snapshot.preedit);
+        list->sync(snapshot, session().core(), !snapshot.committed.empty());
         last = snapshot;
-        last.committed.clear();
-        if (snapshot.input.empty()) {
-            compositionLength = 0;
-            state.expanded = false;
-        }
+        if (snapshot.input.empty()) compositionLength = 0;
         showCandidates();
     }
 
     void showCandidates() {
         if (!candidates) return;
-        if (last.input.empty() || last.candidates.empty()) {
+        if (list->empty()) {
             candidates->hide();
             return;
         }
-        state.zhuyin = mode == InputMode::Zhuyin;
-        candidates->update(ui::makeViewModel(last, state, candidates->options().shape));
+        candidates->update(list);
         candidates->showNear(compositionRect());
+    }
+
+    void chooseSelected() {
+        if (const auto selected = list->selected()) session().choose(list->item(*selected));
     }
 
     void finishComposition() {
         if (last.input.empty()) return;
-        session().chooseOnPage(state.highlighted);
+        chooseSelected();
         refresh();
         if (!last.input.empty()) {
             // A partial choice leaves the rest of the reading; keep it as typed.
@@ -175,6 +175,7 @@ struct App {
             session().clear();
             writeInline(rest, "");
             last = Snapshot{};
+            list->clear();
         }
         compositionLength = 0;
         if (candidates) candidates->hide();
@@ -204,31 +205,19 @@ struct App {
         if (shiftDown) shiftUsed = true;
         if (english) return false;
         const bool composing = !last.input.empty();
-        const auto pageSize = last.candidates.size();
-        if (composing && pageSize > 0) {
-            switch (vk) {
-            case VK_LEFT:
-            case VK_UP:
-                state.highlighted = (state.highlighted + pageSize - 1) % pageSize;
+        const auto ev = event(vk, lp);
+        if (composing) {
+            const auto outcome = list->key(windowKey(ev), ev.shift);
+            if (outcome.chosen) {
+                session().choose(list->item(*outcome.chosen));
+                refresh();
+                return true;
+            }
+            if (outcome.handled) {
                 showCandidates();
                 return true;
-            case VK_RIGHT:
-            case VK_DOWN:
-            case VK_TAB:
-                state.highlighted = (state.highlighted + 1) % pageSize;
-                showCandidates();
-                return true;
-            case VK_RETURN:
-                if (state.highlighted > 0) {
-                    session().chooseOnPage(state.highlighted);
-                    refresh();
-                    return true;
-                }
-                break;
-            default: break;
             }
         }
-        const auto ev = event(vk, lp);
         if (canHandleKey(session(), mode, ev)) {
             handleKey(session(), mode, ev);
             refresh();
@@ -253,6 +242,7 @@ struct App {
         if (shiftDown && !shiftUsed) {
             finishComposition();
             english = !english;
+            candidates->showModeHint(english, mode == InputMode::Zhuyin, compositionRect());
             updateTitle();
         }
         shiftDown = false;
@@ -290,18 +280,20 @@ struct App {
     void setMode(InputMode next) {
         finishComposition();
         mode = next;
+        list->setInput(mode == InputMode::Zhuyin, simplified);
         english = false;
         updateTitle();
     }
 
     // Switches Traditional/Simplified. An open composition stays open and its
     // candidates are converted in place.
-    void setSimplified(bool simplified) {
-        state.simplified = simplified;
-        pinyin->setSimplified(simplified);
-        zhuyin->setSimplified(simplified);
+    void setSimplified(bool on) {
+        simplified = on;
+        list->setInput(mode == InputMode::Zhuyin, on);
+        pinyin->setSimplified(on);
+        zhuyin->setSimplified(on);
         auto options = candidates->options();
-        options.simplified = simplified;
+        options.simplified = on;
         candidates->setOptions(options);
         syncMenu();
         updateTitle();
@@ -344,7 +336,7 @@ struct App {
         HMENU menu = GetMenu(window);
         const auto &o = candidates->options();
         CheckMenuRadioItem(menu, kPinyin, kZhuyin, mode == InputMode::Pinyin ? kPinyin : kZhuyin, MF_BYCOMMAND);
-        CheckMenuRadioItem(menu, kTraditional, kSimplified, state.simplified ? kSimplified : kTraditional, MF_BYCOMMAND);
+        CheckMenuRadioItem(menu, kTraditional, kSimplified, simplified ? kSimplified : kTraditional, MF_BYCOMMAND);
         CheckMenuRadioItem(menu, kCapsule, kCloud,
                            o.shape == ui::GlassShape::Wave ? kWave : o.shape == ui::GlassShape::Cloud ? kCloud : kCapsule,
                            MF_BYCOMMAND);
@@ -496,12 +488,19 @@ UINT applyScript(App &app) {
     if (shape == L"cloud") options.shape = ui::GlassShape::Cloud;
     if (tone == L"light") options.tone = ui::ToneSetting::Light;
     if (tone == L"dark") options.tone = ui::ToneSetting::Dark;
+    const auto skin = value(L"--skin"), count = value(L"--count");
+    if (skin == L"paper") options.skin = ui::CandidateSkin::Paper;
+    if (skin == L"glass") options.skin = ui::CandidateSkin::Glass;
+    if (!count.empty()) options.count = static_cast<unsigned>(_wtoi(count.c_str()));
+    if (flag(L"--vertical")) options.vertical = true;
+    if (flag(L"--pixel")) options.pixel = true;
+    if (flag(L"--no-picture")) options.picture = false;
     const auto size = value(L"--text-size");
     if (size == L"small") options.textSize = ui::CandidateTextSize::Small;
     if (size == L"standard") options.textSize = ui::CandidateTextSize::Standard;
     if (size == L"large") options.textSize = ui::CandidateTextSize::Large;
     app.candidates->setOptions(options);
-    app.state.expanded = flag(L"--expanded");
+    app.list->setCount(options.count);
 
     if (const auto keys = value(L"--type"); !keys.empty()) {
         for (wchar_t c : keys) {
@@ -513,23 +512,25 @@ UINT applyScript(App &app) {
         Snapshot page;
         page.input = "x";
         page.preedit = narrow(value(L"--preedit"));
-        page.page = static_cast<std::size_t>(_wtoi(value(L"--page").c_str()));
-        page.lastPage = !flag(L"--more");
-        std::wstring list = value(L"--candidates");
-        for (std::size_t start = 0; start <= list.size();) {
-            const auto end = std::min(list.find(L',', start), list.size());
-            std::wstring item = list.substr(start, end - start);
+        std::wstring all = value(L"--candidates");
+        for (std::size_t start = 0; start < all.size();) {
+            const auto end = std::min(all.find(L',', start), all.size());
+            std::wstring item = all.substr(start, end - start);
             const bool japanese = item.rfind(L"ja:", 0) == 0;
-            page.candidates.push_back(narrow(japanese ? item.substr(3) : item));
-            page.japaneseCandidates.push_back(japanese);
+            page.candidates.push_back({narrow(japanese ? item.substr(3) : item), page.candidates.size(), 0, japanese});
             start = end + 1;
         }
         app.writeInline("", page.preedit);
+        app.list->sync(page, app.session().core(), false);
         app.last = page;
     }
-    app.state.highlighted = static_cast<std::size_t>(_wtoi(value(L"--highlight").c_str()));
     app.syncMenu();
     app.showCandidates();
+    if (flag(L"--expanded")) {
+        app.list->open(true);
+        app.showCandidates();
+    }
+    if (flag(L"--hint")) app.candidates->showModeHint(false, app.mode == InputMode::Zhuyin, app.fixedCaret);
     const auto seconds = value(L"--seconds");
     return seconds.empty() ? 60 : static_cast<UINT>(_wtoi(seconds.c_str()));
 }
@@ -581,20 +582,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     app.applyFont();
     ui::CandidateWindowCallbacks callbacks;
     callbacks.choose = [&app](std::size_t index) {
-        app.session().chooseOnPage(index);
+        app.session().choose(app.list->item(index));
         app.refresh();
     };
-    callbacks.page = [&app](int direction) {
-        app.session().key(direction < 0 ? 0xff55 : 0xff56);
-        app.refresh();
-    };
-    callbacks.toggleExpanded = [&app] {
-        app.state.expanded = !app.state.expanded;
-        app.showCandidates();
-    };
-    callbacks.toggleScript = [&app] { app.setSimplified(!app.state.simplified); };
+    callbacks.changed = [&app] { app.showCandidates(); };
+    callbacks.toggleScript = [&app] { app.setSimplified(!app.simplified); };
     ui::CandidateWindowOptions options;
-    options.textSize = ui::loadCandidateTextSize();
+    ui::loadCandidateSettings(options);
+    app.list->setCount(options.count);
     app.candidates = std::make_unique<ui::CandidateWindow>(instance, options, callbacks);
     if (!app.candidates->valid()) {
         // 無法建立候選窗（Direct2D、DirectWrite 或 WIC 不可用）。

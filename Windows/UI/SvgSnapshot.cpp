@@ -64,8 +64,8 @@ std::string matrix(const Affine &m) {
 
 class Writer {
 public:
-    Writer(const Scene &scene, const SvgAssets &assets, const std::string &family)
-        : scene_(scene), assets_(assets), family_(family) {}
+    Writer(const Scene &scene, const SvgAssets &assets, const std::string &family, const std::string &pixel)
+        : scene_(scene), assets_(assets), family_(family), pixel_(pixel) {}
 
     std::string run(float scale) {
         for (std::size_t i = 0; i < scene_.outlines.size(); ++i)
@@ -82,7 +82,7 @@ public:
 private:
     const Scene &scene_;
     const SvgAssets &assets_;
-    const std::string &family_;
+    const std::string &family_, &pixel_;
     std::ostringstream defs_, body_;
     int nextId_ = 0;
 
@@ -174,6 +174,23 @@ private:
             body_ << "<g clip-path=\"url(#" << id << ")\">\n";
             break;
         }
+        case Kind::PushClipRect: {
+            const std::string id = "c" + std::to_string(nextId_++);
+            defs_ << "<clipPath id=\"" << id << "\"><rect x=\"" << num(c.rect.x) << "\" y=\"" << num(c.rect.y) << "\" width=\""
+                  << num(c.rect.width) << "\" height=\"" << num(c.rect.height) << "\"/></clipPath>\n";
+            body_ << "<g clip-path=\"url(#" << id << ")\">\n";
+            break;
+        }
+        case Kind::PushFade:
+            body_ << "<g opacity=\"" << num(c.opacity) << "\" transform=\"" << matrix(c.transform) << "\">\n";
+            break;
+        case Kind::Picture:
+            if (!assets_.picture.empty())
+                body_ << "<image href=\"" << assets_.picture << "\" x=\"" << num(c.rect.x) << "\" y=\"" << num(c.rect.y)
+                      << "\" width=\"" << num(c.rect.width) << "\" height=\"" << num(c.rect.height)
+                      << "\" preserveAspectRatio=\"none\" style=\"image-rendering:pixelated\"/>\n";
+            break;
+        case Kind::PopFade:
         case Kind::PopClip:
             body_ << "</g>\n";
             break;
@@ -207,11 +224,11 @@ private:
             break;
         }
         case Kind::Text: {
-            const char *anchor = c.align == TextAlign::Center ? "middle" : c.align == TextAlign::Trailing ? "end" : "start";
-            body_ << "<text x=\"" << num(c.x) << "\" y=\"" << num(c.baseline) << "\" font-family=\"" << escape(family_)
-                  << "\" font-size=\"" << num(c.size) << "\" font-weight=\"" << (c.medium ? 500 : 400)
-                  << "\" text-anchor=\"" << anchor << "\" " << paint("fill", c.paint) << ">" << escape(c.text)
-                  << "</text>\n";
+            const char *anchor = c.align == TextAlign::Trailing ? "end" : "start";
+            body_ << "<text x=\"" << num(c.x) << "\" y=\"" << num(c.baseline) << "\" font-family=\""
+                  << escape(c.face.pixel ? pixel_ : family_) << "\" font-size=\"" << num(c.face.size) << "\" font-weight=\""
+                  << (c.face.strong ? 600 : 400) << "\" text-anchor=\"" << anchor << "\" " << paint("fill", c.paint) << ">"
+                  << escape(c.text) << "</text>\n";
             break;
         }
         }
@@ -220,8 +237,9 @@ private:
 
 } // namespace
 
-std::string renderSvg(const Scene &scene, const SvgAssets &assets, const std::string &fontFamily, float scale) {
-    return Writer(scene, assets, fontFamily).run(scale);
+std::string renderSvg(const Scene &scene, const SvgAssets &assets, const std::string &fontFamily,
+                      const std::string &pixelFamily, float scale) {
+    return Writer(scene, assets, fontFamily, pixelFamily).run(scale);
 }
 
 } // namespace meowpuut::ui
