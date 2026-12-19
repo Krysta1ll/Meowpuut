@@ -502,9 +502,11 @@ final class ChineseWithJapaneseBackend: InputBackend {
         }.map(\.element)
         if pinyinFirst, !literal, let index = choices.firstIndex(where: {
             $0.metadata?.scoreKind == MPN_SCORE_FUZZY_INITIAL.rawValue
-        }), index > 2 {
+        }), index > 2, choices[index].text.count > 1 {
             // The dictionary can add many exact homophones after the core's
             // shortlist. Keep its strongest phonetic alternative within reach.
+            // A single character stays where the core lists it, after the characters
+            // read exactly as typed (jiang: 降 將 講 before 間).
             let lastPreferred = choices.lastIndex { remembered.contains($0.text) } ?? 0
             let target = max(2, lastPreferred + 1)
             if index > target { choices.insert(choices.remove(at: index), at: target) }

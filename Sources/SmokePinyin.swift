@@ -12,6 +12,16 @@ func runSmokePinyinAndMemory(_ h: inout SmokeHarness) {
                     "拼音模糊音候選保留原輸入範圍 \(input) \(top.map(\.text))")
         }
     }
+    // The characters of a whole syllable come before a guess at another one (間 for jiang was put third).
+    if let backend = try? ChineseWithJapaneseBackend(mode: .pinyin, emojiCell: false) {
+        for (input, simplified, guess) in [("jiang", false, "間"), ("jiang", true, "间"), ("jian", false, "降"), ("jian", true, "降")] {
+            backend.clear()
+            backend.setSimplified(simplified)
+            for key in input.utf8 { _ = backend.key(Int32(key), modifiers: 0) }
+            let shown = backend.candidates(limit: 3).map(\.text)
+            h.check(shown.count == 3 && !shown.contains(guess), "拼音整音節單字排在猜測前 \(input) \(shown)")
+        }
+    }
     for input in ["watashihaneko", "ashitahaame", "gakkou", "shin'ya"] {
         engine.clear(); h.type(input)
         let kana = Romaji.reading(input)
