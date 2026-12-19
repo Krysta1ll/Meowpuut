@@ -92,7 +92,8 @@ struct GlassBackdrop: View, Equatable {
         let closedRow = layout.cells.last.map { $0.frame.minY == layout.cells[0].frame.minY } ?? true
         panel = layout.open || !closedRow
         // The open panel's corners are the capsule's, so the cats sit on it as they do on the bar.
-        let shape: GlassShape = panel ? .capsule : preferences.glassShape
+        // On a shorter bar no cat finds a level seat between the waves or bumps.
+        let shape: GlassShape = panel || layout.size.width < 230 ? .capsule : preferences.glassShape
         let band = CandidateGlassShape.contentBand(shape, height: height), middle = top + (band.top + band.bottom) / 2
         contentTop = panel ? top + Desk.panelInset : middle - layout.size.height / 2
         ground = CGRect(x: 0, y: top, width: layout.size.width, height: panel ? layout.size.height + 2 * Desk.panelInset : height)
