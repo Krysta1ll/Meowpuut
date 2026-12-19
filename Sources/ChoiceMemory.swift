@@ -166,13 +166,14 @@ final class ChoiceMemory: ObservableObject {
         return (records[reading] ?? []).filter(Self.isPersonalWord).sorted(by: Self.rank).map(\.text)
     }
     /// Personal words of two or more characters remembered under `scheme` (py:t:, s:), with the
-    /// reading after the scheme: the keys a session takes, for mpn_learn_word.
+    /// reading after the scheme: the keys a session takes, for mpn_learn_word. A learned word can lead inside a
+    /// longer input, so words on the never-volunteer list are left out, as in contextualPredictions.
     func learnedWords(scheme: String) -> [(reading: String, text: String, uses: Int)] {
         guard Preferences.shared.rememberChoices else { return [] }
         var result: [(reading: String, text: String, uses: Int)] = []
         for (key, choices) in records where key.hasPrefix(scheme) {
             let reading = String(key.dropFirst(scheme.count))
-            for choice in choices where choice.text.count >= 2 && Self.isPersonalWord(choice) {
+            for choice in choices where choice.text.count >= 2 && Self.isPersonalWord(choice) && !NeverVolunteer.shared.blocks(choice.text) {
                 result.append((reading, choice.text, choice.uses))
             }
         }
