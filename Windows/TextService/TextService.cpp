@@ -276,8 +276,7 @@ void firstRun() {
 
 // --- lexicons -----------------------------------------------------------------
 
-// A read-only view of a whole file. The engine reads mimo_base.bin and
-// mimo_pairs.bin in place, so every program that loads the text service shares
+// A read-only view of a whole file. The engine reads mimo_base.bin in place, so every program that loads the text service shares
 // the same file pages instead of building its own copy on the heap.
 struct Mapping {
     HANDLE file = INVALID_HANDLE_VALUE, section = nullptr;
@@ -293,14 +292,20 @@ void unmap(void *context) {
     delete m;
 }
 
-Mapping *mapFile(const std::filesystem::path &path) {
+// On failure returns nullptr and sets `error` to the Win32 code of the step
+// that failed (ERROR_SUCCESS for an empty file, which is still being written).
+Mapping *mapFile(const std::filesystem::path &path, DWORD &error) {
+    error = ERROR_SUCCESS;
     auto *m = new Mapping;
     m->file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                           FILE_ATTRIBUTE_NORMAL, nullptr);
     LARGE_INTEGER size{};
-    if (m->file != INVALID_HANDLE_VALUE && GetFileSizeEx(m->file, &size) && size.QuadPart > 0) {
+    if (m->file == INVALID_HANDLE_VALUE || !GetFileSizeEx(m->file, &size)) {
+        error = GetLastError();
+    } else if (size.QuadPart > 0) {
         m->section = CreateFileMappingW(m->file, nullptr, PAGE_READONLY, 0, 0, nullptr);
         if (m->section) m->bytes = static_cast<const char *>(MapViewOfFile(m->section, FILE_MAP_READ, 0, 0, 0));
+        if (!m->bytes) error = GetLastError();
         m->size = static_cast<std::size_t>(size.QuadPart);
     }
     if (m->bytes) {
@@ -322,18 +327,25 @@ SharedLexicon sharedLexicon(bool pinyin) {
     std::lock_guard<std::mutex> lock(g_lexiconLock);
     if (auto existing = g_lexicons[pinyin].lock()) return existing;
     if (g_lexiconFailed[pinyin]) return {};
-    g_lexiconFailed[pinyin] = true;
     const auto dir = lexiconDirectory();
-    Mapping *base = mapFile(dir / L"mimo_base.bin");
-    if (!base) return {};
+    DWORD error = ERROR_SUCCESS;
+    Mapping *base = mapFile(dir / L"mimo_base.bin", error);
+    if (!base) {
+        // Only a missing file will not mend itself; a locked or half-written one
+        // (install or update in progress) is opened again on the next key.
+        g_lexiconFailed[pinyin] = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+        return {};
+    }
     // The engine calls unmap once it is done with the bytes, or right away on failure.
     MPNLexicon *raw = mpn_lexicon_create_from_base_in_place(base->bytes, base->size, pinyin ? 1 : 0, unmap, base);
-    if (!raw) return {};
-    if (Mapping *delta = mapFile(dir / L"meownano_hot_delta.bin"))
+    if (!raw) {
+        g_lexiconFailed[pinyin] = true; // the engine refused the format
+        return {};
+    }
+    if (Mapping *delta = mapFile(dir / L"meownano_hot_delta.bin", error))
         mpn_lexicon_attach_hot_delta(raw, delta->bytes, delta->size, unmap, delta);
     SharedLexicon lexicon(raw, mpn_lexicon_destroy);
     g_lexicons[pinyin] = lexicon;
-    g_lexiconFailed[pinyin] = false;
     return lexicon;
 }
 
