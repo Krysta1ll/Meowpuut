@@ -18,7 +18,7 @@
 // desk cats (petted, purr, dropped) go into the same file by the same rules.
 //
 // The day's place needs the 字景 journey (mp_glyph_place_of_characters): it is
-// recorded when this file is built with MEOWPUUT_GLYPH against meowpuut-ffi
+// recorded when this file is built with MEOWPUUT_GLYPH against meowpuut-app-ffi
 // with the `glyph` feature (the text service). The desk-pet process builds it
 // without, and types nothing, so it records no place.
 //

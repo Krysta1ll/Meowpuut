@@ -15,7 +15,7 @@
 // while recording is off.
 //
 // Portable C++17 (the host tests run it against the Rust library).
-#include "../../Engine/crates/meowpuut-ffi/include/meowpuut.h"
+#include "../../Engine/closed/crates/meowpuut-app-ffi/include/meowpuut.h"
 
 #include <cstdint>
 #include <filesystem>

@@ -1,6 +1,6 @@
 // Host test of the word-count ledger: grapheme counting, the local clock math
 // and the shared file (PetLedger.cpp against the Rust static library).
-#include "../../Engine/crates/meowpuut-ffi/include/meowpuut.h"
+#include "../../Engine/closed/crates/meowpuut-app-ffi/include/meowpuut.h"
 #include "../PetLedger.h"
 
 #include <cstdio>

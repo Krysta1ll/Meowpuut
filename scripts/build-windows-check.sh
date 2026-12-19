@@ -63,17 +63,17 @@ run_test "$OUT/input_defaults_test"
 
 echo "== glyph strip test"
 # The 字景 strip (GlyphStrip.cpp) needs the Rust library built with --features glyph.
-cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --quiet --release -p meowpuut-ffi --features glyph --crate-type staticlib
+cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --features glyph --crate-type staticlib
 "$CXX" -std=c++17 "${WARN[@]}" -O1 -g -I "$UI" "$UI/GlyphStrip.cpp" "$UI/tests/glyph_strip_test.cpp" \
-  target/release/libmeowpuut_ffi.a -o "$OUT/glyph_strip_test"
+  target/release/libmeowpuut_app.a -o "$OUT/glyph_strip_test"
 run_test "$OUT/glyph_strip_test"
 
 echo "== pet ledger test"
 # Needs the host Rust library but not the lexicon.
-cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --quiet --release -p meowpuut-ffi --features glyph --crate-type staticlib
+cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --features glyph --crate-type staticlib
 # MEOWPUUT_GLYPH as in the text service: the flush records the day's place (mp_glyph_place_of_characters).
 "$CXX" -std=c++17 "${WARN[@]}" -O1 -g -DMEOWPUUT_GLYPH Windows/PetLedger.cpp Windows/tests/pet_ledger_test.cpp \
-  target/release/libmeowpuut_ffi.a -o "$OUT/pet_ledger_test"
+  target/release/libmeowpuut_app.a -o "$OUT/pet_ledger_test"
 run_test "$OUT/pet_ledger_test"
 
 echo "== desk tests"
@@ -81,10 +81,10 @@ DESK=Windows/Desk
 DESK_SOURCES=("$DESK/PulseChannel.cpp" "$DESK/DeskWorld.cpp" "$DESK/DeskArt.cpp" "$DESK/DeskLoop.cpp" "$DESK/DeskSettings.cpp" "$DESK/DeskSmoke.cpp"
               "$DESK/ActivityLedger.cpp" "$DESK/ForegroundWatcher.cpp" Windows/PetLedger.cpp)
 "$CXX" -std=c++17 "${WARN[@]}" -O1 -g -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG -D_GLIBCXX_ASSERTIONS \
-  "${DESK_SOURCES[@]}" "$DESK/tests/desk_test.cpp" target/release/libmeowpuut_ffi.a -o "$OUT/desk_test"
+  "${DESK_SOURCES[@]}" "$DESK/tests/desk_test.cpp" target/release/libmeowpuut_app.a -o "$OUT/desk_test"
 run_test "$OUT/desk_test"
 "$CXX" -std=c++17 "${WARN[@]}" -O1 -g -fsanitize=undefined -fno-sanitize-recover=undefined \
-  "${DESK_SOURCES[@]}" "$DESK/tests/desk_test.cpp" target/release/libmeowpuut_ffi.a -o "$OUT/desk_test_ubsan"
+  "${DESK_SOURCES[@]}" "$DESK/tests/desk_test.cpp" target/release/libmeowpuut_app.a -o "$OUT/desk_test_ubsan"
 run_test "$OUT/desk_test_ubsan" >/dev/null
 echo "desk_test passed under UndefinedBehaviorSanitizer"
 # Every clay figure the desk and the candidate window draw, as their C++ tables have it, matches cats.json.
@@ -117,9 +117,9 @@ EOF
 echo "== session test"
 LEX="${MEOWPUUT_LEXICON_DIR:-Engine/.build/lexicon}"
 if [ -f "$LEX/check-sources/native-pinyin.tsv" ] && [ -f "$LEX/check-sources/native-zhuyin.tsv" ] && [ -f "$LEX/native-japanese.tsv" ]; then
-  cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --quiet --release -p meowpuut-ffi --features glyph --crate-type staticlib
+  cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --features glyph --crate-type staticlib
   "$CXX" -std=c++17 -O2 Windows/Session.cpp Windows/Keyboard.cpp Windows/tests/session_test.cpp \
-    target/release/libmeowpuut_ffi.a -o "$OUT/session_test"
+    target/release/libmeowpuut_app.a -o "$OUT/session_test"
   BASE=()
   if [ -f "$LEX/mimo_base.bin" ]; then BASE=("$LEX/mimo_base.bin"); fi
   "$OUT/session_test" "$LEX/check-sources/native-pinyin.tsv" "$LEX/check-sources/native-zhuyin.tsv" "$LEX/native-japanese.tsv" ${BASE[@]+"${BASE[@]}"}
@@ -146,7 +146,7 @@ fi
 
 echo "== 字景 candidate window previews"
 if [ "$(uname)" = Darwin ]; then
-  "$CXX" -std=c++17 "${WARN[@]}" -O2 -I "$UI" "$UI/GlyphStrip.cpp" "$UI/tools/render_glyph_previews.cpp" target/release/libmeowpuut_ffi.a \
+  "$CXX" -std=c++17 "${WARN[@]}" -O2 -I "$UI" "$UI/GlyphStrip.cpp" "$UI/tools/render_glyph_previews.cpp" target/release/libmeowpuut_app.a \
     -framework CoreText -framework CoreGraphics -framework CoreFoundation -framework ImageIO -o "$OUT/render_glyph_previews"
   rm -rf "$OUT/glyph-previews"
   mkdir -p "$OUT/glyph-previews"
@@ -172,10 +172,10 @@ echo "compiler: $("$MCXX" --version | head -1)"
 WINDRES=x86_64-w64-mingw32-windres
 TARGET="${RUST_WINDOWS_TARGET:-x86_64-pc-windows-gnu}"
 rustup target list --installed | grep -qx "$TARGET" || rustup target add "$TARGET"
-cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --quiet --release -p meowpuut-ffi --features glyph --target "$TARGET" --crate-type staticlib
-RUST_LIB="target/$TARGET/release/libmeowpuut_ffi.a"
+cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --features glyph --target "$TARGET" --crate-type staticlib
+RUST_LIB="target/$TARGET/release/libmeowpuut_app.a"
 # Libraries the Rust standard library needs on this target.
-RUST_NATIVE=$(cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --quiet --release -p meowpuut-ffi --features glyph --target "$TARGET" --crate-type staticlib -- --print native-static-libs 2>&1 \
+RUST_NATIVE=$(cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --features glyph --target "$TARGET" --crate-type staticlib -- --print native-static-libs 2>&1 \
   | sed -n 's/.*native-static-libs: //p' | tail -1)
 MW="$OUT/mingw"
 rm -rf "$MW"

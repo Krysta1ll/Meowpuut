@@ -1,11 +1,11 @@
 #!/bin/bash
-# Builds the Rust engine (crates/meowpuut-ffi) as a static library.
+# Builds the Rust engine (Engine/closed/crates/meowpuut-app-ffi) as a static library.
 #
 #   bash scripts/build-rust.sh macos              -> .build/rust/macosx/libmeowpuut_ffi.a (arm64 + x86_64)
 #   bash scripts/build-rust.sh iphoneos           -> .build/rust/iphoneos/libmeowpuut_ffi.a
 #   bash scripts/build-rust.sh iphonesimulator    -> .build/rust/iphonesimulator/libmeowpuut_ffi.a (arm64 + x86_64)
 #   bash scripts/build-rust.sh xcode              -> uses $PLATFORM_NAME / $ARCHS / $CONFIGURATION from Xcode
-#   bash scripts/build-rust.sh windows            -> target/x86_64-pc-windows-msvc/release/meowpuut_ffi.lib
+#   bash scripts/build-rust.sh windows            -> target/x86_64-pc-windows-msvc/release/meowpuut_app.lib
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -29,7 +29,7 @@ case "$mode" in
   iphoneos) platform="iphoneos"; archs="arm64" ;;
   iphonesimulator) platform="iphonesimulator"; archs="arm64 x86_64" ;;
   windows)
-    cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --release -p meowpuut-ffi --target x86_64-pc-windows-msvc --crate-type staticlib
+    cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --release -p meowpuut-app-ffi --target x86_64-pc-windows-msvc --crate-type staticlib
     exit 0 ;;
   *) echo "usage: $0 macos|iphoneos|iphonesimulator|xcode|windows" >&2; exit 2 ;;
 esac
@@ -58,8 +58,8 @@ libs=()
 for arch in $archs; do
   triple="$(triple_for "$arch")"
   rustup target list --installed | grep -qx "$triple" || rustup target add "$triple"
-  cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --profile "$profile" -p meowpuut-ffi $features --target "$triple" --crate-type staticlib
-  libs+=("target/$triple/$profile/libmeowpuut_ffi.a")
+  cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --profile "$profile" -p meowpuut-app-ffi $features --target "$triple" --crate-type staticlib
+  libs+=("target/$triple/$profile/libmeowpuut_app.a")
 done
 if [ "${#libs[@]}" -gt 1 ]; then
   lipo -create "${libs[@]}" -output "$out/libmeowpuut_ffi.a.tmp"

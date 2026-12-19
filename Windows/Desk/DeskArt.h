@@ -11,7 +11,7 @@
 //
 // Portable C++17; the Win32 shell supplies the decoded PNGs (WIC) through
 // ImageSource and hands the frame to UpdateLayeredWindow.
-#include "../../Engine/crates/meowpuut-ffi/include/meowpuut.h"
+#include "../../Engine/closed/crates/meowpuut-app-ffi/include/meowpuut.h"
 #include "../UI/CatSpriteData.h"
 
 #include <cstdint>

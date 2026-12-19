@@ -2,7 +2,7 @@
 // The 字景 candidate strip of the Windows candidate window (FINAL.md §3), the portable half: no Windows headers, so
 // the host tools and tests run it with Core Text standing in for DirectWrite.
 //
-// Rust (mp_glyph_strip_*, the `glyph` feature of meowpuut-ffi) draws everything but the candidate text. This class
+// Rust (mp_glyph_strip_*, the `glyph` feature of meowpuut-app-ffi) draws everything but the candidate text. This class
 // is the platform's part of the contract in meowpuut.h:
 //
 //   * it measures each cell's number and text at 12 px through a GlyphTextEngine and hands the widths over;

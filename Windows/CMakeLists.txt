@@ -15,19 +15,19 @@ if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     set(MEOWPUUT_RUST_OUT "i686-pc-windows-msvc/release")
 endif()
 if(WIN32)
-    set(MEOWPUUT_FFI_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../target/${MEOWPUUT_RUST_OUT}/meowpuut_ffi.lib")
+    set(MEOWPUUT_FFI_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../target/${MEOWPUUT_RUST_OUT}/meowpuut_app.lib")
 else()
-    set(MEOWPUUT_FFI_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../target/release/libmeowpuut_ffi.a")
+    set(MEOWPUUT_FFI_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../target/release/libmeowpuut_app.a")
 endif()
 add_custom_target(meowpuut_ffi_build
     BYPRODUCTS "${MEOWPUUT_FFI_LIB}"
-    COMMAND "${CARGO_EXECUTABLE}" build --locked --release --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/../Engine/Cargo.toml" --target-dir "${CMAKE_CURRENT_SOURCE_DIR}/../target" -p meowpuut-ffi --features glyph ${MEOWPUUT_RUST_TARGET_ARGS}
+    COMMAND "${CARGO_EXECUTABLE}" build --locked --release --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/../Engine/closed/Cargo.toml" --target-dir "${CMAKE_CURRENT_SOURCE_DIR}/../target" -p meowpuut-app-ffi --features glyph ${MEOWPUUT_RUST_TARGET_ARGS}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
-    COMMENT "Building meowpuut-ffi Rust static library"
+    COMMENT "Building meowpuut-app-ffi Rust static library"
 )
 add_library(MeowpuutWindowsSession STATIC Session.cpp Keyboard.cpp PetLedger.cpp)
 add_dependencies(MeowpuutWindowsSession meowpuut_ffi_build)
-target_include_directories(MeowpuutWindowsSession PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../Engine/crates/meowpuut-ffi/include")
+target_include_directories(MeowpuutWindowsSession PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../Engine/closed/crates/meowpuut-app-ffi/include")
 target_link_libraries(MeowpuutWindowsSession PUBLIC "${MEOWPUUT_FFI_LIB}")
 # The Rust library above is built with --features glyph: PetLedger.cpp records the day's journey place.
 target_compile_definitions(MeowpuutWindowsSession PRIVATE MEOWPUUT_GLYPH=1)
@@ -66,7 +66,7 @@ if(MSVC)
 endif()
 
 if(WIN32)
-    # UI/GlyphStrip.cpp and GlyphText.cpp are the 字景 strip (mp_glyph_strip_*: meowpuut-ffi built with --features glyph above).
+    # UI/GlyphStrip.cpp and GlyphText.cpp are the 字景 strip (mp_glyph_strip_*: meowpuut-app-ffi built with --features glyph above).
     add_library(MeowpuutCandidateWindow STATIC UI/CandidateWindow.cpp UI/GlyphStrip.cpp UI/GlyphText.cpp)
     target_link_libraries(MeowpuutCandidateWindow PUBLIC MeowpuutCandidateLayout MeowpuutWindowsSession d2d1 dwrite windowscodecs ole32 uuid
                           user32 gdi32 advapi32)

@@ -15,7 +15,7 @@
 // coordinate (Per-Monitor V2) maps to it with one scale, so the screens stay
 // one flat plane; on a monitor with another DPI the cats are drawn at that
 // monitor's scale (DeskArt) and only their spacing is slightly off.
-#include "../../Engine/crates/meowpuut-ffi/include/meowpuut.h"
+#include "../../Engine/closed/crates/meowpuut-app-ffi/include/meowpuut.h"
 
 #include <cstdint>
 #include <vector>

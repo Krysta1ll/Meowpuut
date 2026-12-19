@@ -52,7 +52,7 @@
 //
 // The portable part (names, layout, the seqlock, the pulse arithmetic) builds
 // on any platform for the host tests; Server and Client are Windows only.
-#include "../../Engine/crates/meowpuut-ffi/include/meowpuut.h"
+#include "../../Engine/closed/crates/meowpuut-app-ffi/include/meowpuut.h"
 
 #include <cstddef>
 #include <cstdint>

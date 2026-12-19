@@ -1,6 +1,6 @@
 // Tests of the 字景 strip's platform half (GlyphStrip.cpp) on the host: a fixed text engine stands in for DirectWrite.
 //   c++ -std=c++17 -I Windows/UI Windows/UI/GlyphStrip.cpp Windows/UI/tests/glyph_strip_test.cpp \
-//       target/release/libmeowpuut_ffi.a (built with --features glyph) -o glyph_strip_test
+//       target/release/libmeowpuut_app.a (built with --features glyph) -o glyph_strip_test
 #include "GlyphStrip.h"
 
 #include <cmath>

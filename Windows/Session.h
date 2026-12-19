@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../Engine/crates/meowpuut-ffi/include/meowpuut.h"
+#include "../Engine/closed/crates/meowpuut-app-ffi/include/meowpuut.h"
 #include <cstdint>
 #include <filesystem>
 #include <memory>

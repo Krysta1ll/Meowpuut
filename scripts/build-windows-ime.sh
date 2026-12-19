@@ -51,16 +51,16 @@ WINDRES="$TRIPLE-windres"
 rustup target list --installed | grep -qx "$RUST_TARGET" || rustup target add "$RUST_TARGET"
 
 echo "== $ARCH: $("$CXX" --version | head -1), Rust $RUST_TARGET"
-cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --quiet --release -p meowpuut-ffi --features glyph --target "$RUST_TARGET" --crate-type staticlib
-RUST_LIB="target/$RUST_TARGET/release/libmeowpuut_ffi.a"
-RUST_NATIVE=$(cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --quiet --release -p meowpuut-ffi --features glyph --target "$RUST_TARGET" --crate-type staticlib -- --print native-static-libs 2>&1 \
+cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --features glyph --target "$RUST_TARGET" --crate-type staticlib
+RUST_LIB="target/$RUST_TARGET/release/libmeowpuut_app.a"
+RUST_NATIVE=$(cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --features glyph --target "$RUST_TARGET" --crate-type staticlib -- --print native-static-libs 2>&1 \
   | sed -n 's/.*native-static-libs: //p' | tail -1)
 
 rm -rf "$OUT"
 mkdir -p "$OUT/obj"
 UI=Windows/UI
 WARN=(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Werror)
-# MEOWPUUT_GLYPH: the 字景 strip's C ABI (mp_glyph_strip_*), the `glyph` feature of meowpuut-ffi built above.
+# MEOWPUUT_GLYPH: the 字景 strip's C ABI (mp_glyph_strip_*), the `glyph` feature of meowpuut-app-ffi built above.
 DEFS=(-DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DMEOWPUUT_GLYPH=1)
 objects=()
 for src in "$UI/Blur.cpp" "$UI/CandidateLayout.cpp" "$UI/Festival.cpp" "$UI/GlassShape.cpp" "$UI/Scene.cpp" \

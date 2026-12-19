@@ -22,7 +22,7 @@
 // Login item: HKCU\Software\Microsoft\Windows\CurrentVersion\Run, value
 // MeowpuutDesk = "<path of MeowpuutDesk.exe>". Never Steam: the pet process
 // must not count as playing (FINAL.md §7.1).
-#include "../../Engine/crates/meowpuut-ffi/include/meowpuut.h"
+#include "../../Engine/closed/crates/meowpuut-app-ffi/include/meowpuut.h"
 #include "ForegroundWatcher.h"
 
 #include <cstdint>

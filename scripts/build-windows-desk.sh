@@ -8,7 +8,7 @@
 # Windows. 32-bit programs need only the x86 text service, which sends pulses.
 # Compiler and Rust target as scripts/build-windows-ime.sh: llvm-mingw
 # (x86_64-/aarch64-w64-mingw32-clang++; MINGW_BIN may name its bin directory),
-# or Homebrew's mingw-w64 GCC for x64. The Rust engine (meowpuut-ffi, with
+# or Homebrew's mingw-w64 GCC for x64. The Rust engine (meowpuut-app-ffi, with
 # mp_desk_* and mp_pulse_*) is linked statically, as in the DLL.
 # Output: MeowpuutDesk.exe and Assets\ (every clay figure it draws, the same
 # @3x PNGs the candidate window uses, with the desk poses walk_1–4, turn,
@@ -43,9 +43,9 @@ WINDRES="$TRIPLE-windres"
 rustup target list --installed | grep -qx "$RUST_TARGET" || rustup target add "$RUST_TARGET"
 
 echo "== desk $ARCH: $("$CXX" --version | head -1), Rust $RUST_TARGET"
-cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --quiet --release -p meowpuut-ffi --target "$RUST_TARGET" --crate-type staticlib
-RUST_LIB="target/$RUST_TARGET/release/libmeowpuut_ffi.a"
-RUST_NATIVE=$(cargo rustc --locked --manifest-path Engine/Cargo.toml --target-dir target --quiet --release -p meowpuut-ffi --target "$RUST_TARGET" --crate-type staticlib -- --print native-static-libs 2>&1 \
+cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --target "$RUST_TARGET" --crate-type staticlib
+RUST_LIB="target/$RUST_TARGET/release/libmeowpuut_app.a"
+RUST_NATIVE=$(cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --target-dir target --quiet --release -p meowpuut-app-ffi --target "$RUST_TARGET" --crate-type staticlib -- --print native-static-libs 2>&1 \
   | sed -n 's/.*native-static-libs: //p' | tail -1)
 
 rm -rf "$OUT"
