@@ -63,7 +63,7 @@
 
 ## 會話層
 
-每個輸入上下文應獨立持有一個 `meowpuut::Session`，並只在所屬執行緒使用。字典以 `std::filesystem::path` 讀取；Windows 呼叫端可以傳 UTF-16 路徑。文字服務用 `Session(SharedLexicon, bool pinyin)`：`mimo_base.bin` 和 `mimo_pairs.bin` 以檔案映射直接讀取，每個行程只載入一次，所有會話共用，各個程式也共用同一份檔案分頁。快照複製 UTF-8 組字、候選與上屏字串；`takeSnapshot()` 讀取後清除待提交文字，避免重複上屏。`commit()` 送出第一個候選，沒有候選時送出原本的讀音；文字服務用它把整段讀音送完。
+每個輸入上下文應獨立持有一個 `meowpuut::Session`，並只在所屬執行緒使用。字典以 `std::filesystem::path` 讀取；Windows 呼叫端可以傳 UTF-16 路徑。文字服務用 `Session(SharedLexicon, bool pinyin)`：`mimo_base.bin` 以檔案映射直接讀取，每個行程只載入一次，所有會話共用，各個程式也共用同一份檔案分頁。快照複製 UTF-8 組字、候選與上屏字串；`takeSnapshot()` 讀取後清除待提交文字，避免重複上屏。`commit()` 送出第一個候選，沒有候選時送出原本的讀音；文字服務用它把整段讀音送完。
 
 `Keyboard.h` 提供鍵盤事件轉換：拼音數字選詞、Shift 加大千聲調鍵輸入拼音聲調，拼音組字時空格保留原文並加入空格；注音的數字留給聲調而 Shift 加數字選詞。翻頁與編輯鍵在組字時交給會話。呼叫端需傳入當次事件的虛擬鍵、鍵盤配置產生的 ASCII 字元及修飾鍵狀態，忽略 key-up 和死鍵，並自行處理單按 Shift 切換中英。文字服務在這層之前先處理空白鍵、Enter、方向鍵和標點（見上面的「打字」）。Ctrl、Alt、Windows 組合鍵保留給系統或應用程式。這個轉換層不會安裝鍵盤攔截器或註冊 TSF。
 
@@ -157,7 +157,7 @@ MINGW_BIN=/path/to/llvm-mingw/bin MEOWPUUT_LEXICON_DIR=/path/to/generated/lexico
 
 需要 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)（0.8.0-alpha.1 用 20261020 的 UCRT macOS 版）、Rust 的 `x86_64-pc-windows-gnullvm`、`i686-pc-windows-gnullvm` 和 `aarch64-pc-windows-gnullvm` 目標（缺少時腳本執行 `rustup target add`），以及 Python 的 Pillow（做圖示）。x64 也可以用 Homebrew 的 mingw-w64 GCC，這時 Rust 目標是 `x86_64-pc-windows-gnu`。x86 只能用 llvm-mingw：Homebrew 的 i686 GCC 用 SJLJ 例外，Rust 的 i686 目標用 DWARF，連結不起來（`_Unwind_Resume` 找不到），腳本會直接說明後停下。DLL 靜態連結 C++ 執行庫和 Rust 核心，只依賴 Windows 內建的 DLL（UCRT、d2d1、DWrite、ole32 等）。
 
-發佈包的內容：`x64/MeowpuutTextService.dll`、`x64/MeowpuutDesk.exe` 和 `x86/MeowpuutTextService.dll`（Arm64 包是 `arm64/MeowpuutTextService.dll` 和 `arm64/MeowpuutDesk.exe`）、`Assets/`（貓和節日的圖，含貓窩用的坐姿、開心、睡覺、走路、轉身、抬頭、拎起、掉落等圖和它們的 `desk.json`，保留所有權利）、`lexicon/`（`mimo_base.bin`、`mimo_pairs.bin`、`native-japanese.tsv`）、`Licenses/`（`export-windows-lexicon.py` 寫的聲明，含 `Meowpuut-MIT.txt` 和 `Meowpuut-Artwork.txt`，加上 LLVM、MinGW-w64 和 Rust 標準庫的授權）、`THIRD_PARTY.md`、安裝腳本、`installscript.vdf`（Steam 用，見下面），以及 `BUILD-INFO.md`（commit、編譯器版本、每個檔案的 SHA-256）。
+發佈包的內容：`x64/MeowpuutTextService.dll`、`x64/MeowpuutDesk.exe` 和 `x86/MeowpuutTextService.dll`（Arm64 包是 `arm64/MeowpuutTextService.dll` 和 `arm64/MeowpuutDesk.exe`）、`Assets/`（貓和節日的圖，含貓窩用的坐姿、開心、睡覺、走路、轉身、抬頭、拎起、掉落等圖和它們的 `desk.json`，保留所有權利）、`lexicon/`（`mimo_base.bin`、`native-japanese.tsv`）、`Licenses/`（`export-windows-lexicon.py` 寫的聲明，含 `Meowpuut-MIT.txt` 和 `Meowpuut-Artwork.txt`，加上 LLVM、MinGW-w64 和 Rust 標準庫的授權）、`THIRD_PARTY.md`、安裝腳本、`installscript.vdf`（Steam 用，見下面），以及 `BUILD-INFO.md`（commit、編譯器版本、每個檔案的 SHA-256）。
 
 ### 在 Windows 上用 MSVC
 

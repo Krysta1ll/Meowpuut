@@ -18,7 +18,7 @@
 # Both carry Windows/steam/installscript.vdf for Steam; see Windows/steam/README.md.
 #
 # Needs llvm-mingw (all three DLLs; Homebrew's GCC cannot build x86) and a generated lexicon folder with
-# mimo_base.bin, mimo_pairs.bin and native-japanese.tsv
+# mimo_base.bin and native-japanese.tsv
 # (MEOWPUUT_LEXICON_DIR, default Engine/.build/lexicon). The packages are not signed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -120,7 +120,7 @@ DLL、貓窩和安裝腳本都沒有數位簽章。SmartScreen 可能先擋下 \
 - 貓窩：\`scripts/build-windows-desk.sh ${ARCH}\`，只有 64 位元；同一個 Rust 核心（\`mp_desk_*\`、\`mp_pulse_*\`）
 - 核心與詞庫：\`$(git -C Engine rev-parse HEAD)\`
 - Rust：${RUSTC}，目標 \`${RUST_TARGET}\`
-- 詞庫：\`scripts/export-windows-lexicon.py\` 匯出；Windows 用 \`mimo_base.bin\`、\`mimo_pairs.bin\`（直接映射檔案，不複製到記憶體）和 \`native-japanese.tsv\`
+- 詞庫：\`scripts/export-windows-lexicon.py\` 匯出；Windows 用 \`mimo_base.bin\`（直接映射檔案，不複製到記憶體）和 \`native-japanese.tsv\`
 - 建置日期：$(date -u +%Y-%m-%d)
 
 ## 檔案的 SHA-256

@@ -130,9 +130,8 @@ static void verifyPrintableAcceptance(meowpuut::Session &session, meowpuut::Inpu
         require(allowed == session.key(ch), "query and core key handling disagree");
     }
 }
-// The text service's way in: mimo_base.bin read in place with mimo_pairs.bin
-// attached when it lies next to it, one lexicon shared by several sessions,
-// and commit() to finish a reading.
+// The text service's way in: mimo_base.bin read in place, one lexicon shared by
+// several sessions, and commit() to finish a reading.
 static void verifySharedBase(const std::filesystem::path &base, const std::filesystem::path &japanese) {
     const auto read = [](const std::filesystem::path &path) {
         std::ifstream file(path, std::ios::binary);
