@@ -2,6 +2,8 @@
 //!
 //!   MEOWPUUT_CAPTURE=/tmp/home.png [MEOWPUUT_CAPTURE_DELAY_MS=2500] target/debug/meowpuut-companion
 //!
+//! MEOWPUUT_CAPTURE_CLICK=<selector> presses that half way through the delay, for what only opens by hand.
+//!
 //! It asks the WKWebView for a snapshot (`takeSnapshotWithConfiguration:completionHandler:`), so it needs no
 //! screen-recording permission and shows exactly the page (not the system's title bar). The PNG is at the
 //! display's backing scale.
@@ -18,8 +20,12 @@ pub fn schedule(app: &AppHandle) {
     let delay = std::env::var("MEOWPUUT_CAPTURE_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(2_500);
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(delay));
         let Some(window) = app.get_webview_window("main") else { return };
+        std::thread::sleep(Duration::from_millis(delay / 2));
+        if let Ok(selector) = std::env::var("MEOWPUUT_CAPTURE_CLICK") {
+            let _ = window.eval(format!("document.querySelector({selector:?}).click()"));
+        }
+        std::thread::sleep(Duration::from_millis(delay / 2));
         let handle = app.clone();
         let _ = window.with_webview(move |webview| {
             // SAFETY: on macOS `inner()` is the WKWebView this window owns, alive for the duration of the call.
