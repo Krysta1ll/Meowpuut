@@ -1,12 +1,12 @@
 # 喵撲的隱私政策
 
-最後更新：2026 年 11 月 23 日
+最後更新：2026 年 12 月 20 日
 
 喵撲（Meowpuut）是一個鍵盤。這份說明適用於 iOS、iPadOS、macOS、Android 和 Windows 的喵撲。
 
 ## 一句話
 
-打字在裝置上處理。iPhone 和 iPad 可以選擇用自己的 iCloud 同步中文選詞記錄。
+打字在裝置上處理，我們收不到你打的字。iPhone 和 iPad 可以選擇用自己的 iCloud 同步中文選詞記錄。只有在你綁定喵撲 ID、公開小貓的家、檢舉內容或輸入啟用碼時，下面寫明的資料才會送到我們的主機並存下來。
 
 ## 鍵盤看得到什麼，拿它做什麼
 
@@ -14,12 +14,12 @@
 - 英文候選（iOS、Android）：鍵盤讀游標前的文字，只把正在打的字和它前面最多兩個字（含它們之間的句號、問號）交給本機的喵撲引擎，算出補完、拼字更正和下一個字；數字、中文和更早的文字不交出去。只在記憶體裡算，不寫檔、不記錄、不上傳。密碼、電子郵件和網址欄位不給候選。字只有在你點了候選才會換，空白鍵和換行照常輸入，不自動改字。
 - iOS 的「允許完整取用」可選。自訂按鍵聲、鍵盤震動和 iCloud 選詞同步需要開啟。基本打字和本機選詞記憶可以離線使用。
 - iOS 和 Android 的小貓好感度與行旅統計、macOS 和 Windows 的打字紀錄，只在本機記輸入量、日子和互動次數，這些紀錄沒有輸入內容。
-- 沒有帳號，沒有廣告，沒有分析或追蹤工具。除了 Steam 版內含 Valve 的 Steamworks SDK（只用在成就、好友狀態和選用的 Steam 雲端，見下方），沒有第三方的 SDK。
+- 不用帳號就能打字，喵撲 ID 由你決定要不要綁定。沒有廣告，沒有分析或追蹤工具。除了 Steam 版內含 Valve 的 Steamworks SDK（只用在成就、好友狀態和選用的 Steam 雲端，見下方），沒有第三方的 SDK。
 
 ## 存在你裝置上的東西
 
 - **選詞記錄**：依平台記住你確認的選詞、選用次數、常接在一起的詞和點過的表情符號，用來把常用候選排在前面。在設定裡可以關掉「記住選詞」，也可以一次清除。
-- **iCloud 選詞同步**：預設關閉。開啟後，中文選詞、讀音、次數和最近選用時間加密存入使用者 Apple 帳號的私人 CloudKit 資料庫。上下文、表情符號和顏文字留在本機。可在喵撲設定關閉同步或清除 iCloud 選詞記錄。
+- **iCloud 選詞同步**：預設關閉。開啟後，中文選詞、讀音、次數和最近選用時間加密存入使用者 Apple 帳號的私人 CloudKit 資料庫，由鍵盤和你的 iCloud 直接同步，我們看不到。需要同時打開「允許完整取用」和選詞記憶。上下文、表情符號和顏文字留在本機。可在喵撲設定關閉同步或清除 iCloud 選詞記錄。
 - **Android 選詞記憶**：記住你確認上屏的中文候選及對應讀音和次數。密碼欄和要求停用個人化的欄位不使用這些記錄，也不會新增記錄。
 - **自訂詞庫（iOS、Android）**：手動新增的詞和讀音存於本機設定，並依完整讀音顯示候選。可逐筆編輯或刪除，清除選詞記錄後仍會保留。iCloud 選詞同步僅涵蓋前述中文選詞記錄。
 - **行旅統計（iOS、Android）**：喵撲 App 的統計頁把貓咪紀錄累加成一份只增不減的帳本，存在這台裝置上：打字的字數總計、有打字的日子（只記是哪一天，用本地的日序號）、當天字量的級距（五級）、當天是哪隻貓在、一天裡的哪個時段、兩隻貓的互動次數與熟度；旅程走了多遠由字數算出，不另外存。不記你打的字、不記是在哪個 App 打的、不記每次打字的時間點。這份帳本不連網、不拿去分析；在設定裡清除貓咪紀錄時一併清空，旅程也回到起點。iOS 沒開「允許完整取用」時，鍵盤不會把這些交給 App。
@@ -33,13 +33,42 @@
 
 ## 照片
 
-iOS 與 Android 的喵撲宿主 App，以及 macOS 與 Windows 的陪伴 App「喵撲」，會展示米米莫和莫莫的生活照。照片透過香港 Google Cloud Storage 的公開唯讀端點載入，快取在本機，每天換一個順序。請求只是對公開清單檔與圖片檔的一般 GET：不帶 cookie，不帶任何帳號、個人資料或裝置追蹤識別碼，User-Agent 是通用字串；和連上任何網站一樣，對方的伺服器看得到你的 IP 位址。陪伴 App 把清單與看過的照片存在自己資料夾的 `Photos/`（macOS 是 `~/Library/Application Support/Meowpuut/Photos/`，Windows 是 `%LOCALAPPDATA%\Meowpuut\Photos\`）；沒有網路時用存著的，清單更新時，清單上沒有的檔案會刪掉。所有平台的鍵盤與輸入法本身，以及喵撲貓窩，全程離線，不發出任何網路連線；陪伴 App 連網只有這件事，以及上面寫的 Steam 成就、好友狀態與雲端。按「存到照片」（iOS）時，系統會問你是否允許把那張照片加進你的相簿；喵撲不讀取你相簿或電腦裡的任何照片。
+iOS 與 Android 的喵撲宿主 App，以及 macOS 與 Windows 的陪伴 App「喵撲」，會展示米米莫和莫莫的生活照。照片透過香港 Google Cloud Storage 的公開唯讀端點載入，快取在本機，每天換一個順序。請求只是對公開清單檔與圖片檔的一般 GET：不帶 cookie，不帶任何帳號、個人資料或裝置追蹤識別碼，User-Agent 是通用字串；和連上任何網站一樣，對方的伺服器看得到你的 IP 位址。陪伴 App 把清單與看過的照片存在自己資料夾的 `Photos/`（macOS 是 `~/Library/Application Support/Meowpuut/Photos/`，Windows 是 `%LOCALAPPDATA%\Meowpuut\Photos\`）；沒有網路時用存著的，清單更新時，清單上沒有的檔案會刪掉。鍵盤與輸入法本身不連網，唯一的例外是 iPhone 和 iPad 打開 iCloud 選詞同步時，鍵盤會連你自己的 iCloud。喵撲貓窩不連網。陪伴 App 連網只有照片、下面的「更新和下載」，以及上面寫的 Steam 成就、好友狀態與雲端。按「存到照片」（iOS）時，系統會問你是否允許把那張照片加進你的相簿；喵撲不讀取你相簿或電腦裡的任何照片。
+
+## 喵撲 ID、公開的家、分享和檢舉（iOS、Android 的喵撲 App）
+
+這些功能連到 `meowpuut.com`。鍵盤不會用到它們，不用也能打字。
+
+- **喵撲 ID（選用）**：你綁定時，App 送出這台裝置產生的公鑰、裝置型號、App 版本，以及一份資格證明（iOS 是 App Store 的證明，Android 是啟用憑證）。證明只存摘要，不存原文。帳號在網站上註冊，網站另外存你的信箱和顯示名稱，見 <https://meowpuut.com/privacy>。綁定後，主機存裝置的公鑰、名稱、App 版本、建立時間和最後連線時間。
+- **解除綁定**：主機會刪掉這台裝置的資料，只留公鑰的編號，以及留 90 天的安全記錄。解除綁定不會收回公開的家，請先在串門那一頁收回，再解除綁定。刪除帳號要在網站上做。
+- **公開小貓的家（選用）**：你按下公開後，家裡的擺設等內容會做成一份快照存到主機，拿到代碼的人都能看。收回後，快照的內容會清空，代碼不能再用。去別人家時，App 送出你輸入的代碼。
+- **分享碼**：打開 App 或匯入主題時，App 會取一份不適合分享的作品清單（最多每 6 小時一次），只送出清單的序號。匯入短分享碼時，會送出那組碼來取得主題。
+- **檢舉**：你檢舉時，App 送出被檢舉的內容或代碼、你選的理由和你寫的備註。已綁定的裝置會附上裝置簽章，沒有綁定就不帶帳號。檢舉記錄留 90 天；被檢舉內容的副本在處理完之後再留 90 天。
+- 目前的 App 不會上傳打字字數等統計。
+
+## 啟用碼（Android）
+
+你在 App 輸入啟用碼時，App 把啟用碼、由裝置算出的雜湊和 App 版本送到我們的啟用主機，用來確認這組碼可以用在哪幾台裝置。之後鍵盤只在本機驗證。
+
+## 更新和下載
+
+- 小貓家園的資料在你按下載之後，才從 `dl.meowpuut.com` 下載到這台裝置。
+- 從 iPhone 2.0.0、Android 26A050、macOS 26A038 和 Windows 26A005 起，喵撲 App 會從同一台主機讀一份更新清單，看有沒有新版本、新皮膚，或需要先關掉的功能，並下載皮膚。要不要更新由 App 在你的裝置上比對。
+- 這些請求不帶帳號、裝置識別碼、你裝了哪些皮膚或打字內容。主機看得到 IP 位址和一般的連線資訊，例如 App 名稱和版本。
 
 macOS 與 Windows 的陪伴 App「喵撲」開著時，會向 `dl.meowpuut.com` 問有沒有新版本，最多一小時一次；「有新版本時提醒」和「皮膚自動更新」都關掉後，只有按「現在檢查」才會問。「皮膚自動更新」開著時，清單上有新的皮膚就從同一個網址下載，存在自己資料夾的 `Skins/`。清單也能暫時關掉出了問題的功能或皮膚，你的設定會留著。請求都是對公開檔案的一般 GET，不帶 cookie、帳號、裝置識別碼，也不說你裝的是哪一版。App 不會自己安裝新版本，只會打開官網的下載頁。輸入法本身不連網。
 
+## 主機的連線記錄
+
+- `meowpuut.com` 的存取記錄含 IP 位址、時間和連到的網址，最長留 90 天。
+- 申請綁定時的 IP 隨配對請求保存，請求到期後約一小時刪除；綁定成功的安全記錄也含 IP，留 90 天。
+- 照片的儲存桶沒有打開存取記錄，我們沒有保存看照片的人的 IP。Google 和 Cloudflare 是我們用的主機服務，會依自己的政策處理連線資訊。
+
+我們用這些資料提供上面的功能、確認資格和處理檢舉，不賣給別人，也不拿來做廣告。
+
 ## 兒童
 
-喵撲不收集任何人的資料，包括兒童。
+喵撲沒有專門給兒童的功能。不綁定喵撲 ID、不公開家、不檢舉，也可以打字。要刪除資料，可以在網站刪除帳號，或到下面的地方聯絡我們。
 
 ## 這份說明如果更改
 
@@ -53,13 +82,13 @@ macOS 與 Windows 的陪伴 App「喵撲」開著時，會向 `dl.meowpuut.com` 
 
 # Privacy Policy (English)
 
-Last updated: 23 November 2026
+Last updated: 20 December 2026
 
 Meowpuut (喵撲) is a keyboard. This policy covers Meowpuut on iOS, iPadOS, macOS, Android and Windows.
 
-**In one sentence:** Typing is processed on your device. On iPhone and iPad, you can choose to sync Chinese word choices through your own iCloud account.
+**In short:** Typing is processed on your device, and we never receive what you type. On iPhone and iPad, you can choose to sync Chinese word choices through your own iCloud account. Only when you bind a Meowpuut ID, publish your cats' home, report content or enter an activation code are the items listed below sent to our servers and stored.
 
-**What the keyboard sees.** Key presses are used on the device to calculate candidates. When word-choice memory is enabled, the keyboard saves confirmed choices on the device. On iOS, "Allow Full Access" is optional and enables custom typing sounds, keyboard haptics and iCloud word-choice sync. Basic typing and local word-choice memory work offline. On iOS and Android, cat affinity and the journey statistics, and on macOS and Windows the typing records, use on-device counts of committed characters, days and pet interactions. There are no Meowpuut accounts, ads, analytics or trackers, and no third-party SDKs except Valve's Steamworks SDK in the Steam version, used only for achievements, friend status and the optional Steam Cloud (below).
+**What the keyboard sees.** Key presses are used on the device to calculate candidates. When word-choice memory is enabled, the keyboard saves confirmed choices on the device. On iOS, "Allow Full Access" is optional and enables custom typing sounds, keyboard haptics and iCloud word-choice sync. Basic typing and local word-choice memory work offline. On iOS and Android, cat affinity and the journey statistics, and on macOS and Windows the typing records, use on-device counts of committed characters, days and pet interactions. You can type without an account; a Meowpuut ID is optional. There are no ads, analytics or trackers, and no third-party SDKs except Valve's Steamworks SDK in the Steam version, used only for achievements, friend status and the optional Steam Cloud (below).
 
 **What is stored on your device.** Depending on the platform, the keyboard may store confirmed word choices, their frequency, context and selected symbols to rank common candidates. You can turn memory off or clear it in settings. On Android, password fields and fields that disable personalized learning do not use or update memory. On Apple devices, local files may be included in system backups. Android app backup is disabled.
 
@@ -77,13 +106,30 @@ Meowpuut (喵撲) is a keyboard. This policy covers Meowpuut on iOS, iPadOS, mac
 
 **Custom dictionary on iOS and Android.** Manually added phrases and readings are saved in local settings and appear as candidates when the full reading matches. You can edit or delete individual entries. Clearing word-choice memory keeps the custom dictionary.
 
-**Optional iCloud sync.** When enabled, Chinese word choices, their readings, selection counts and last-used times are encrypted and stored in the private CloudKit database of your Apple Account. Context history, emoji and kaomoji stay on the device. You can turn off sync or clear iCloud word-choice records in Meowpuut settings.
+**Optional iCloud sync.** When enabled, Chinese word choices, their readings, selection counts and last-used times are encrypted and stored in the private CloudKit database of your Apple Account. The keyboard syncs them with your iCloud directly, and we cannot see them. This needs both "Allow Full Access" and word-choice memory to be on. Context history, emoji and kaomoji stay on the device. You can turn off sync or clear iCloud word-choice records in Meowpuut settings.
 
-**Photos.** The iOS and Android host apps, and the companion app Meowpuut on macOS and Windows, show photos of the two cats. They are loaded from a public, read-only Hong Kong Google Cloud Storage bucket (`storage.googleapis.com`), cached on the device, and shown in an order that changes daily. Requests are plain GETs for the public list and image files: no cookies, no accounts, personal data or tracking identifiers, and a generic User-Agent; as with any website, the server can see your IP address. The companion app keeps the list and the photos it has shown in `Photos/` inside its own folder (`~/Library/Application Support/Meowpuut/Photos/` on macOS, `%LOCALAPPDATA%\Meowpuut\Photos\` on Windows); offline it uses what it has, and when the list changes, files no longer on it are deleted. The keyboards and input methods on every platform, and Meowpuut Desk, stay fully offline and make no network connections; besides this, the companion app connects only for the Steam achievements, friend status and cloud described above. When you tap Save on iOS, the system asks whether the app may add that photo to your library. Meowpuut does not read the photos in your library or on your computer.
+**Photos.** The iOS and Android host apps, and the companion app Meowpuut on macOS and Windows, show photos of the two cats. They are loaded from a public, read-only Hong Kong Google Cloud Storage bucket (`storage.googleapis.com`), cached on the device, and shown in an order that changes daily. Requests are plain GETs for the public list and image files: no cookies, no accounts, personal data or tracking identifiers, and a generic User-Agent; as with any website, the server can see your IP address. The companion app keeps the list and the photos it has shown in `Photos/` inside its own folder (`~/Library/Application Support/Meowpuut/Photos/` on macOS, `%LOCALAPPDATA%\Meowpuut\Photos\` on Windows); offline it uses what it has, and when the list changes, files no longer on it are deleted. The keyboards and input methods make no network connections, with one exception: on iPhone and iPad, the keyboard connects to your own iCloud when iCloud word-choice sync is on. Meowpuut Desk makes none. The companion app connects only for photos, for the updates and downloads described below, and for the Steam achievements, friend status and cloud described above. When you tap Save on iOS, the system asks whether the app may add that photo to your library. Meowpuut does not read the photos in your library or on your computer.
+
+**Meowpuut ID, published homes, shares and reports (the Meowpuut app on iOS and Android).** These features connect to `meowpuut.com`. The keyboard does not use them, and you can type without them.
+
+- *Meowpuut ID (optional).* When you bind one, the app sends a public key made on this device, the device model, the app version and a proof of eligibility (from the App Store on iOS, the activation receipt on Android). We store only a digest of the proof, not the proof itself. Accounts are registered on the website, which also stores your email address and display name; see <https://meowpuut.com/privacy>. Once bound, the server keeps the device's public key, name, app version, creation time and last connection time.
+- *Unbinding.* The server deletes this device's data and keeps only the identifier of its public key and, for 90 days, the security record. Unbinding does not withdraw a published home: withdraw it on the visiting page first, then unbind. Accounts are deleted on the website.
+- *Publishing your cats' home (optional).* When you publish, a snapshot of the home, such as its furniture, is stored on the server, and anyone with the code can see it. When you withdraw it, the snapshot's contents are cleared and the code stops working. When you visit someone, the app sends the code you typed.
+- *Share codes.* When you open the app or import a theme, the app fetches a list of works that are not suitable for sharing (at most once every 6 hours) and sends only the list's sequence number. Importing a short share code sends that code to get the theme.
+- *Reports.* When you report something, the app sends the reported content or code, the reason you chose and any note you wrote. A bound device signs the report; otherwise it carries no account. Reports are kept for 90 days, and the copy of the reported content for 90 days after the case is closed.
+- The current apps do not upload typing counts or other statistics.
+
+**Activation codes (Android).** When you enter an activation code, the app sends the code, a hash computed from the device and the app version to our activation server, which checks which devices the code can be used on. After that, the keyboard verifies it on the device only.
+
+**Updates and downloads.** The cats' home is downloaded from `dl.meowpuut.com` only after you tap download. From iPhone 2.0.0, Android 26A050, macOS 26A038 and Windows 26A005 on, the Meowpuut app also reads an update list from that server to see whether there is a new version, a new skin or a feature to switch off, and downloads skins. The app decides on your device whether to update. These requests carry no account, device identifier, list of your skins or anything you typed. The server can see your IP address and ordinary connection information, such as the app's name and version.
 
 **Updates (macOS, Windows).** While its window is open, the companion app Meowpuut asks `dl.meowpuut.com` whether there is a newer version, at most once an hour; with both the reminder and automatic skin updates off it asks only when you press Check now. With automatic skin updates on, it downloads the new skins on that list from the same address into the `Skins/` folder of its own data. The list can also turn off a faulty feature or skin for a while; your settings are kept. The requests are plain GETs for public files, with no cookies, accounts or device identifiers, and they do not say which version you have. The app never installs a new version by itself; it opens the download page. The input method itself never goes online.
 
-**Children.** Meowpuut collects no data from anyone, including children.
+**Server records.** The access log of `meowpuut.com` holds IP addresses, times and the addresses requested, for up to 90 days. The IP address of a binding request is stored with the request and deleted about an hour after it expires; the security record of a completed binding also holds the IP address, for 90 days. Access logging is off for the photo bucket, so we keep no IP addresses of people viewing photos. Google and Cloudflare host these services and handle connection information under their own policies.
+
+We use this data to provide the features above, check eligibility and handle reports. We do not sell it or use it for advertising.
+
+**Children.** Meowpuut has no features aimed at children. You can type without binding a Meowpuut ID, publishing a home or reporting anything. To have data deleted, delete your account on the website or contact us below.
 
 **Changes.** This page and its date will be updated.
 
