@@ -3,8 +3,8 @@
 // A picture to choose by; typing for real happens in the screen on 首頁, with the real input method.
 
 import { CAT } from "../art";
-import type { FestivalKey, TextSize } from "../api";
-import { hasEngine, picture } from "../glyph";
+import type { FestivalKey, SkinPack, TextSize } from "../api";
+import { dpr, float, hasEngine, picture } from "../glyph";
 import { isSimplified } from "../i18n";
 import { PALETTES } from "../skins";
 import { flight } from "./flight";
@@ -42,7 +42,7 @@ const wordsOf = (sample: Sample): string[] => SAMPLES[sample][isSimplified() ? "
 
 export interface Look {
   /** `glass` is the glass in this colour family. */
-  skin: "glyph" | "glass" | FestivalKey;
+  skin: "glyph" | "glass" | FestivalKey | SkinPack;
   palette: string;
   shape: string;
   count: number;
@@ -96,7 +96,7 @@ export function land(place: number, mode: Mode, w: number, h: number): HTMLCanva
 export function candidates(look: Look, mode: Mode, sample: Sample, o: { open?: boolean; fit?: number } = {}): HTMLElement {
   for (let count = look.count; ; count--) {
     const one = { ...look, count };
-    const made = look.skin === "glass" ? glassWindow(one, mode, sample) : look.skin === "christmas" ? christmasWindow(one, mode, sample) : glyphWindow(one, look.skin === "home" ? "dark" : mode, sample, !!o.open);
+    const made = typeof look.skin === "object" ? packWindow(one, look.skin, mode, sample, !!o.open) : look.skin === "glass" ? glassWindow(one, mode, sample) : look.skin === "christmas" ? christmasWindow(one, mode, sample) : glyphWindow(one, look.skin === "home" ? "dark" : mode, sample, !!o.open);
     if (!o.fit || count <= 3 || parseFloat(made.style.width) <= o.fit) return made;
   }
 }
@@ -223,6 +223,91 @@ function christmasWindow(look: Look, mode: Mode, sample: Sample): HTMLElement {
     </div>
     <div style="position:absolute;left:-1px;right:-1px;top:-8px;height:17px;border-style:solid;border-width:0 38px;border-image:url('${CAT.christmasSnow}') 0 76 fill stretch;pointer-events:none"></div>`;
   root.style.filter = `drop-shadow(0 1px 1px rgba(0,0,0,.14)) drop-shadow(0 5px 12px rgba(0,0,0,${mode === "dark" ? 0.5 : 0.16}))`;
+  return root;
+}
+
+/** Over a package's row, for its cats (Windows/UI/CandidateLayout.h `kPackMargin`). */
+const OVER = 36;
+/** How far a package's picture goes past its box (`MP_CAND_SKIN_BLEED`). */
+const BLEED = 12;
+
+const drawn = new Map<string, ReturnType<typeof picture>>();
+/** One of a package's pictures, laid over the box at x, y. Until it is there (and in a browser) `plain` shows. */
+function packPicture(id: string, part: "row" | "mark" | "panel" | "cats", mode: Mode, [x, y, w, h]: [number, number, number, number], plain: string): HTMLElement {
+  const n = box(`position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;${plain}`);
+  if (!hasEngine) return n;
+  const scale = dpr();
+  const key = [id, part, mode, w, h, scale, new Date().getHours()].join(" ");
+  let got = drawn.get(key);
+  if (!got) drawn.set(key, (got = picture("pack_picture", { ask: { id, part, w, h, dark: mode === "dark", scale } })));
+  got.then(
+    (p) => {
+      const cv = document.createElement("canvas");
+      [cv.width, cv.height] = [p.w, p.h];
+      cv.getContext("2d")!.putImageData(new ImageData(p.rgba, p.w, p.h), 0, 0);
+      const [pw, ph] = [p.w / scale, p.h / scale];
+      const [left, top] = part === "cats" ? [w - float(p, 0) - pw, float(p, 1)] : [-BLEED, -BLEED];
+      cv.style.cssText = `position:absolute;left:${left}px;top:${top}px;width:${pw}px;height:${ph}px`;
+      n.style.background = "none";
+      n.append(cv);
+    },
+    // The package has no picture of its own for this: the plain one stays.
+    () => {},
+  );
+  return n;
+}
+
+/** A skin package: a card in its colours, with its own ground, its own chosen word and its cats on the card's edge. */
+function packWindow(look: Look, skin: SkinPack, mode: Mode, sample: Sample, open: boolean): HTMLElement {
+  const c = skin.colors[mode === "dark" ? 1 : 0];
+  const [size, base] = SIZES[look.size];
+  const H = base + 4;
+  const all = wordsOf(sample);
+  const ja = all.findIndex((w) => w.endsWith("*"));
+  if (ja >= 0) all.splice(look.count - 1, 0, ...all.splice(ja, 1));
+  const first = all.slice(0, look.count);
+  const of = (w: string, n: number) => widthOf(plain(w), `600 ${size}px ${UI}`) + (w.endsWith("*") ? 13 : 0) + (n ? widthOf(String(n), `11px ${UI}`) + 5 : 0) + 18;
+  const cells: [string, number, number, number, number, number][] = [];
+  const row = first.reduce((sum, w, i) => sum + of(w, i + 1), 0) + 40;
+  let [w, h] = [row, H];
+  if (open) {
+    w = Math.min(MAX_WIDTH, Math.max(row, 420));
+    const cols = Math.min(9, Math.max(4, Math.floor((w - 24) / Math.max(44, ...all.filter((x) => [...plain(x)].length <= 2).map((x) => of(x, 1))))));
+    const u = (w - 24) / cols;
+    all.slice(0, cols * OPEN_ROWS).forEach((word, i) => cells.push([word, i < cols ? i + 1 : 0, 9 + (i % cols) * u, 32 + Math.floor(i / cols) * base, u, H - 8]));
+    h = 32 + Math.ceil(Math.min(all.length, cols * OPEN_ROWS) / cols) * base + 6;
+  } else if (look.column) {
+    w = Math.max(96, ...first.map((x, i) => of(x, i + 1) + 18));
+    first.forEach((word, i) => cells.push([word, i + 1, 9, 4 + i * (H - 6), w - 18, H - 8]));
+    h = first.length * (H - 6) + 26;
+  } else {
+    let x = 9;
+    first.forEach((word, i) => {
+      cells.push([word, i + 1, x, 4, of(word, i + 1), H - 8]);
+      x += of(word, i + 1);
+    });
+  }
+  const root = box(`position:relative;width:${w}px;height:${h + OVER}px;color:${c.ink}`);
+  const card = box(`position:absolute;left:0;top:${OVER}px;width:${w}px;height:${h}px;border-radius:12px;background:${c.paper};box-shadow:inset 0 0 0 .5px ${c.edge},0 1px 2px rgba(0,0,0,.14),0 5px 12px rgba(0,0,0,${mode === "dark" ? 0.5 : 0.16})`);
+  const [, , mx, my, mw, mh] = cells[0];
+  const top = open ? 30 : 0;
+  card.append(
+    open || look.column ? packPicture(skin.id, "panel", mode, [4, top + 4, w - 8, h - top - 8], "") : packPicture(skin.id, "row", mode, [0, 0, w, h], ""),
+    packPicture(skin.id, "mark", mode, [mx, my, mw, mh], `border-radius:99px;background:linear-gradient(${c.pill.join()})`),
+    ...cells.map(([word, n, x, y, q, qh], i) =>
+      box(
+        `position:absolute;left:${x}px;top:${y}px;width:${q}px;height:${qh}px;display:flex;align-items:center;padding-left:9px;white-space:nowrap;font:${i ? 400 : 600} ${size}px ${UI};${i ? "" : `color:${c.on}`}`,
+        `${n ? `<span style="font:11px ${UI};margin-right:5px;color:${i ? c.mute : c.on}">${n}</span>` : ""}${plain(word)}${word.endsWith("*") ? paw(i ? c.mute : c.on) : ""}`,
+      ),
+    ),
+    box(`position:absolute;${look.column && !open ? `left:${(w - 12) / 2}px;bottom:8px` : `right:14px;top:${open ? 9 : (H - 12) / 2}px`}`, chevron(c.mute, open)),
+  );
+  if (open) {
+    const tabs = isSimplified() ? ["全部", "单字", "词组"] : ["全部", "單字", "詞組"];
+    card.append(box(`position:absolute;left:9px;top:0;height:30px;display:flex;font:12px/30px ${UI};color:${c.mute}`, tabs.map((name, i) => `<span style="padding:0 9px${i ? "" : `;color:${c.ink};box-shadow:inset 0 -2px ${c.accent}`}">${name}</span>`).join("")));
+  }
+  if (look.picture) card.append(packPicture(skin.id, "cats", mode, [0, 0, w, H], ""));
+  root.append(card);
   return root;
 }
 

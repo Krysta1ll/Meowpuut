@@ -17,7 +17,7 @@
 //! picks them up at once (the distributed notification on macOS, `RegNotifyChangeKeyValue` on Windows).
 //!
 //! The candidate window's skin (`candidateSkin` on macOS: "glass" | "glyph" | "christmas" | "home"; `CandidateSkin` DWORD on
-//! Windows: 0 to 3 in that order) follows the skin worn in the closet (`Companion.json` `skin`): [`CandidateSkin::worn`] maps it and
+//! Windows: 0 to 3 in that order; a skin package's id, or 4 with the id in `CandidatePack`) follows the skin worn in the closet (`Companion.json` `skin`): [`CandidateSkin::worn`] maps it and
 //! [`sync_candidate_skin`] writes it when the companion starts and whenever the worn skin changes. Only the companion
 //! writes it; the input methods read it and switch live.
 //!
@@ -90,16 +90,29 @@ impl TypingSeat {
     }
 }
 
-/// Which candidate window the input method draws: 字景 (default, `Companion.json` skin "glyph"), 日常玻璃, or a festival's skin
-/// that is kept on after its days.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+/// Which candidate window the input method draws: 字景 (default, `Companion.json` skin "glyph"), 日常玻璃, a festival's skin
+/// that is kept on after its days, or a skin package by its id ([`crate::packs`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
 pub enum CandidateSkin {
     Glass,
     #[default]
     Glyph,
     Christmas,
     Home,
+    Pack(String),
+}
+
+impl From<String> for CandidateSkin {
+    fn from(key: String) -> Self {
+        Self::from_key(&key)
+    }
+}
+
+impl From<CandidateSkin> for String {
+    fn from(skin: CandidateSkin) -> Self {
+        skin.key().to_owned()
+    }
 }
 
 impl CandidateSkin {
@@ -107,30 +120,32 @@ impl CandidateSkin {
 
     /// The candidate window of a closet skin: the same name, but for the glass, which the closet calls "daily".
     pub fn worn(closet_skin: &str) -> Self {
-        Self::ALL.into_iter().find(|s| s.key() == closet_skin).unwrap_or(Self::Glass)
+        if closet_skin == "daily" { Self::Glass } else { Self::from_key(closet_skin) }
     }
 
-    fn key(self) -> &'static str {
+    fn key(&self) -> &str {
         match self {
             Self::Glass => "glass",
             Self::Glyph => "glyph",
             Self::Christmas => "christmas",
             Self::Home => "home",
+            Self::Pack(id) => id,
         }
     }
 
-    /// The input method reads a name it does not know as 字景.
+    /// What is no id either is 字景; so is, to the input method, an id whose package it does not have.
     fn from_key(key: &str) -> Self {
-        Self::ALL.into_iter().find(|s| s.key() == key).unwrap_or_default()
+        let known = Self::ALL.into_iter().find(|s| s.key() == key);
+        known.unwrap_or_else(|| if crate::packs::is_id(key) { Self::Pack(key.to_owned()) } else { Self::default() })
     }
 
-    /// `CandidateSkin` DWORD: the place in `ALL`.
-    fn dword(self) -> u32 {
-        self as u32
+    /// `CandidateSkin` DWORD: the place in `ALL`; 4 is a package, whose id is in `CandidatePack`.
+    fn dword(&self) -> u32 {
+        Self::ALL.iter().position(|s| s == self).unwrap_or(Self::ALL.len()) as u32
     }
 
-    fn from_dword(value: u32) -> Self {
-        Self::ALL.into_iter().find(|s| s.dword() == value).unwrap_or_default()
+    fn from_registry(value: u32, pack: Option<String>) -> Self {
+        Self::ALL.get(value as usize).cloned().or_else(|| pack.filter(|id| value == 4 && crate::packs::is_id(id)).map(Self::Pack)).unwrap_or_default()
     }
 }
 
@@ -577,7 +592,10 @@ impl<R: Registry> SettingsStore for WindowsSettings<R> {
             simplified: r.get_dword("Simplified")?.map_or(self.simplified_fallback, |v| v != 0),
             mix_japanese: r.get_dword("MixedJapanese")?.is_some_and(|v| v != 0),
             candidate_text_size: r.get_dword("CandidateTextSize")?.map_or(TextSize::Standard, TextSize::from_dword),
-            candidate_skin: r.get_dword("CandidateSkin")?.map(CandidateSkin::from_dword).unwrap_or_default(),
+            candidate_skin: match r.get_dword("CandidateSkin")? {
+                Some(value) => CandidateSkin::from_registry(value, r.get_strings("CandidatePack")?.and_then(|ids| ids.into_iter().next())),
+                None => CandidateSkin::default(),
+            },
             candidate_count: count_or_default(r.get_dword("CandidateCount")?.map(u64::from)),
             candidate_direction: if r.get_dword("CandidateDirection")? == Some(1) { Direction::Column } else { Direction::Row },
             candidate_face: if r.get_dword("CandidateFace")? == Some(1) { Face::Pixel } else { Face::Clear },
@@ -609,7 +627,13 @@ impl<R: Registry> SettingsStore for WindowsSettings<R> {
             Change::ActivityPaused(on) => r.set_dword("ActivityPaused", u32::from(*on))?,
             Change::ActivityHidden(ids) => r.set_strings("ActivityHidden", &clean_hidden(ids))?,
             Change::ActivityShareAppName(on) => r.set_dword("ActivityShareAppName", u32::from(*on))?,
-            Change::CandidateSkin(skin) => r.set_dword("CandidateSkin", skin.dword())?,
+            Change::CandidateSkin(skin) => {
+                // The id first: the text service may read between the two.
+                if let CandidateSkin::Pack(id) = skin {
+                    r.set_strings("CandidatePack", std::slice::from_ref(id))?;
+                }
+                r.set_dword("CandidateSkin", skin.dword())?;
+            }
             Change::CandidateCount(count) => {
                 check_count(*count)?;
                 r.set_dword("CandidateCount", *count)?;
@@ -1039,16 +1063,21 @@ mod tests {
     #[test]
     fn the_candidate_skin_follows_the_closet_on_both_platforms() {
         assert_eq!(CandidateSkin::worn("glyph"), CandidateSkin::Glyph);
-        for other in ["daily", "classic", "pixel", "centenary", "", "nonsense"] {
-            assert_eq!(CandidateSkin::worn(other), CandidateSkin::Glass, "{other}");
+        assert_eq!(CandidateSkin::worn("daily"), CandidateSkin::Glass);
+        assert_eq!(CandidateSkin::worn("soft_gel"), CandidateSkin::Pack("soft_gel".into()));
+        for other in ["", "../x", "Soft-Gel"] {
+            assert_eq!(CandidateSkin::worn(other), CandidateSkin::Glyph, "{other}");
         }
         let tmp = tempfile::tempdir().unwrap();
         for store in stores(tmp.path()) {
             assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glyph, "{:?}: 字景 is the default", store.platform());
             // Wearing the default writes nothing.
             assert!(!sync_candidate_skin(store.as_ref(), "glyph").unwrap());
-            // Any other skin puts the glass on, once.
-            assert!(sync_candidate_skin(store.as_ref(), "pixel").unwrap());
+            // A package goes on by its id.
+            assert!(sync_candidate_skin(store.as_ref(), "soft_gel").unwrap());
+            assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Pack("soft_gel".into()));
+            assert!(!sync_candidate_skin(store.as_ref(), "soft_gel").unwrap());
+            assert!(sync_candidate_skin(store.as_ref(), "daily").unwrap());
             assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glass);
             assert!(!sync_candidate_skin(store.as_ref(), "daily").unwrap());
             // And 字景 comes back, once.
@@ -1071,7 +1100,7 @@ mod tests {
         assert_eq!(root["settings"]["candidateSkin"], "glyph");
         assert_eq!((root["settings"]["inputMode"].as_str(), root["settings"]["keySound"].as_str()), (Some("pinyin"), Some("water")));
         // A missing or unknown value is 字景.
-        for odd in [r#"{"schema":1,"settings":{}}"#, r#"{"schema":1,"settings":{"candidateSkin":"pixel"}}"#, r#"{"schema":1,"settings":{"candidateSkin":3}}"#] {
+        for odd in [r#"{"schema":1,"settings":{}}"#, r#"{"schema":1,"settings":{"candidateSkin":"a pixel"}}"#, r#"{"schema":1,"settings":{"candidateSkin":3}}"#] {
             std::fs::write(&file, odd).unwrap();
             assert_eq!(mac.read().unwrap().candidate_skin, CandidateSkin::Glyph, "{odd}");
         }
@@ -1080,7 +1109,7 @@ mod tests {
         assert_eq!(win.registry.get_dword("CandidateSkin").unwrap(), Some(1));
         win.write(&Change::CandidateSkin(CandidateSkin::Glass)).unwrap();
         assert_eq!(win.registry.get_dword("CandidateSkin").unwrap(), Some(0));
-        // Anything but 0 reads as 字景, as the text service does.
+        // An unknown number is 字景, as in the text service.
         win.registry.set_dword("CandidateSkin", 5).unwrap();
         assert_eq!(win.read().unwrap().candidate_skin, CandidateSkin::Glyph);
         let parse: Change = serde_json::from_str(r#"{"key":"candidateSkin","value":"glyph"}"#).unwrap();

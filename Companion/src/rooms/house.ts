@@ -3,7 +3,7 @@
 // each other, ⌘1–6 goes to one, ⌘K finds anything. Long pages (the book, the scroll, the photos, …) are main.ts's.
 
 import "./app.css";
-import { api, type AchievementCatalogItem, type Change, type FestivalKey, type PhotosView, type Settings, type SkinKey } from "../api";
+import { api, type AchievementCatalogItem, type Change, type CompanionPatch, type FestivalKey, type PhotosView, type Settings, type SkinKey } from "../api";
 import { dayOf, daysInMonth, ymd } from "../dates";
 import { esc, fmt, monthName, t, tt } from "../i18n";
 import type { LoungeView } from "../lounge_types";
@@ -100,14 +100,20 @@ function control(k: Key, name = tt(settingOf(k).name)): string {
 
 // ---- the skins in the closet -------------------------------------------------------------------------------------------
 
-/** `zi` is 字景; `glass:<palette>` the glass in one colour family (Windows draws it in one only); else a festival's. */
+/** A package's id; `zi` is 字景; `glass:<palette>` the glass in one colour family (Windows draws it in one only); else a festival's. */
 type SkinId = string;
 const GLASS = "glass:";
-const skinIds = (): SkinId[] => [...(now().palette === null ? [`${GLASS}rose`] : PALETTE_KEYS.map((k) => GLASS + k)), "zi"];
+/** The cut of the garment a package hangs in the wardrobe as (dressing.js); the plain one when it has none of its own. */
+const CUTS: Record<string, string> = { soft_gel: "soft" };
+const packOf = (id: SkinId) => store.packs.find((p) => p.id === id);
+const glassIds = (): SkinId[] => (now().palette === null ? [`${GLASS}rose`] : PALETTE_KEYS.map((k) => GLASS + k));
+const skinIds = (): SkinId[] => [...store.packs.map((p) => p.id), ...glassIds(), "zi"];
 /** What the person chose; a festival's skin goes over it for its days. */
 const ownId = (): SkinId => {
   const { skin } = store.companion;
-  return skin === "glyph" ? "zi" : skin === "daily" ? GLASS + (now().palette ?? "rose") : skin;
+  if (skin === "daily") return GLASS + (now().palette ?? "rose");
+  // A package that is gone: the candidate window is 字景 too.
+  return feastOf(skin) || packOf(skin) ? skin : "zi";
 };
 const skipped = (): boolean => now().festivalsSkipped.includes(store.festival?.id ?? "");
 const wornId = (): SkinId => (store.festival && now().festivalOutfits && !skipped() ? store.festival.skin : ownId());
@@ -133,11 +139,11 @@ const feastIds = (): FestivalKey[] => (Object.keys(FEASTS) as FestivalKey[]).fil
 const flag = (id: SkinId): string => (feastOf(id) ? `<b class="flag">${tt(feastOf(id)!.mark)}</b>` : "");
 const onDay = ([m, d]: [number, number]): string => t(`${m} 月 ${d} 日`, `${m} 月 ${d} 日`);
 
-const nameOf = (id: SkinId): string => (feastOf(id) ? tt(feastOf(id)!.name) : id === "zi" ? t("字景", "字景") : now().palette === null ? t("日常玻璃", "日常玻璃") : paletteName(paletteOf(id)));
+const nameOf = (id: SkinId): string => (feastOf(id) ? tt(feastOf(id)!.name) : packOf(id) ? tt(packOf(id)!.name) : id === "zi" ? t("字景", "字景") : now().palette === null ? t("日常玻璃", "日常玻璃") : paletteName(paletteOf(id)));
 const lookOf = (id: SkinId): Look => {
   const s = now();
   return {
-    skin: id === "zi" ? "glyph" : feastOf(id) ? (id as FestivalKey) : "glass", palette: id.startsWith(GLASS) ? paletteOf(id) : "rose", shape: s.glassShape ?? "capsule", count: s.candidateCount, column: s.candidateDirection === "column",
+    skin: packOf(id) ?? (id === "zi" ? "glyph" : feastOf(id) ? (id as FestivalKey) : "glass"), palette: id.startsWith(GLASS) ? paletteOf(id) : "rose", shape: s.glassShape ?? "capsule", count: s.candidateCount, column: s.candidateDirection === "column",
     size: s.candidateTextSize, pixel: s.candidateFace === "pixel", picture: s.candidatePicture, place: store.road?.here ?? 0,
   };
 };
@@ -524,26 +530,31 @@ export class House {
     const worn = wornId();
     const cls = (id: SkinId) => `${id === (this.hover ?? this.look) ? " on" : ""}${id === worn ? ` worn${performance.now() - this.moment.happy < 500 ? " swing" : ""}` : ""}`;
     const out: HTMLElement[] = [];
-    const glass = skinIds().filter((id) => id !== "zi");
-    const rails = [[P.ward.rail1, P.mid, glass.slice(0, 3)], [P.ward.rail2, P.low, glass.slice(3)]] as const;
+    const packs = store.packs.map((p) => p.id);
+    const glass = glassIds();
+    // Each line of skins on a rail of its own; the glass has both while it is the only one.
+    const up = packs.length ? packs : glass.slice(0, 3);
+    const rails = [[P.ward.rail1, P.mid, up], [P.ward.rail2, P.low, packs.length ? glass : glass.slice(3)]] as const;
     const hook = isDark() ? "#B9B4A6" : "#4A443C";
     for (const [rail, floor, ids] of rails) {
       if (!ids.length) continue;
       const step = (P.ward.x1 - P.ward.x0 - 20) / ids.length;
       const tag = Math.max(...ids.map((id) => nameOf(id).length)) * 14 + 10;
-      const h = Math.min(156, Math.floor((floor - rail - tag) / 2) * 2);
+      const h = Math.min(124, Math.floor((floor - rail - tag) / 2) * 2);
       ids.forEach((id, i) => {
         const coat = this.spot({ x: P.ward.x0 + 10 + Math.round(step * i + (step - 44) / 2), y: rail - 4, w: 44, h: Math.min(floor - rail, h + tag - 14) }, nameOf(id), { skin: id }, `coat${cls(id)}`);
         const cloth = (mode: Mode) => {
+          const own = packOf(id)?.colors[mode === "dark" ? 1 : 0];
+          if (own) return { p: own.paper, k: own.ink, m: own.mute, a: own.pill[1] };
           const [p, , k, m, a] = PALETTES[paletteOf(id)][mode];
           return { p, k, m, a };
         };
-        coat.append(garment({ id: "glass", c: { light: cloth("light"), dark: cloth("dark") } }, h, hook));
+        coat.append(garment({ id: packOf(id) ? (CUTS[id] ?? "simple") : "glass", c: { light: cloth("light"), dark: cloth("dark") } }, h, hook));
         coat.insertAdjacentHTML("beforeend", `<span class="tagv px p12" style="top:${h - 14}px">${nameOf(id)}</span>`);
         out.push(coat);
       });
     }
-    const plate = t("玻璃", "玻璃");
+    const plate = packs.length ? t("標準　玻璃", "标准　玻璃") : t("玻璃", "玻璃");
     out.push(this.box({ x: P.ward.x0, y: P.top + 4, w: P.ward.x1 - P.ward.x0, h: 18 }, plate, "plq px p12"));
     const f = P.frame;
     const picture = this.spot({ x: f.x + 8, y: f.y + 2, w: f.w - 16, h: f.h - 10 }, nameOf("zi"), { skin: "zi" }, `pict${cls("zi")}`);
@@ -600,7 +611,7 @@ export class House {
     this.mirrored = id;
     for (const mode of ["light", "dark"] as const) n.append(this.tryOn(id, mode, w, (h - bar) / 2));
     const worn = id === wornId();
-    const state = worn ? t("使用中", "使用中") : id.startsWith(GLASS) ? t("玻璃", "玻璃") : "";
+    const state = worn ? t("使用中", "使用中") : id.startsWith(GLASS) ? t("玻璃", "玻璃") : packOf(id) ? t("標準", "标准") : "";
     n.insertAdjacentHTML(
       "beforeend",
       `<div class="gbar" style="height:${bar}px"><b>${nameOf(id)}</b>${this.term(id)}<span class="mute">${state}</span><span class="act"><button class="bt" data-panel="detail:${id}">${t("細節", "细节")}</button>${worn ? "" : `<button class="bt main" data-wear="${id}">${t("換上", "换上")}</button>`}</span></div>`,
@@ -614,7 +625,7 @@ export class House {
     n.style.cssText = `position:relative;overflow:hidden;width:${w}px;height:${h}px;background:${paper};color:${ink};font-size:15px`;
     const c = candidates({ ...lookOf(id), column: false }, mode, "sushi", { fit: w - 28 });
     const top = Math.round((h - parseFloat(c.style.height)) / 2) + 12;
-    n.innerHTML = `<span class="typed" style="left:18px;top:${top - (id.startsWith(GLASS) ? 12 : 30 + (id === "christmas" ? 6 : 0))}px">${typed("sushi", valueOf("way") === "zhuyin")}</span>`;
+    n.innerHTML = `<span class="typed" style="left:18px;top:${top - (id.startsWith(GLASS) || packOf(id) ? 12 : 30 + (id === "christmas" ? 6 : 0))}px">${typed("sushi", valueOf("way") === "zhuyin")}</span>`;
     c.style.position = "absolute";
     c.style.left = "14px";
     c.style.top = `${top}px`;
@@ -634,7 +645,7 @@ export class House {
     // On its own days a festival's skin only has to be let back on; another one chosen then stands instead of it.
     if (f?.skin === id && now().festivalOutfits) await this.change(store.companion.skin, now().palette, false);
     else if (id.startsWith(GLASS)) await this.change("daily", paletteOf(id), true);
-    else await this.change(id === "zi" ? "glyph" : (id as FestivalKey), null, id !== f?.skin);
+    else await this.change(id === "zi" ? "glyph" : id, null, id !== f?.skin);
     this.say(t(`換上${nameOf(id)}了`, `换上${nameOf(id)}了`), true);
   }
 
@@ -904,7 +915,7 @@ export class House {
       half.style.cssText = `background:${paper};color:${ink}`;
       half.innerHTML = `<span class="typed">${typed("sushi", valueOf("way") === "zhuyin")}</span>`;
       let y = 46;
-      for (const open of id === "zi" || id === "home" ? [false, true] : [false]) {
+      for (const open of id === "zi" || id === "home" || packOf(id) ? [false, true] : [false]) {
         const c = candidates({ ...lookOf(id), column: false }, mode, "sushi" satisfies Sample, { open, fit: 520 });
         c.style.position = "absolute";
         c.style.left = "20px";
@@ -917,7 +928,7 @@ export class House {
     }
     const side = document.createElement("div");
     side.className = "side";
-    side.innerHTML = `<h2 class="px p24">${nameOf(id)}${flag(id)}</h2><div class="acts">${this.acts(id)}</div><div class="rows">${id.startsWith(GLASS) ? control("shape") : id === "christmas" ? "" : control("face") + control("picture")}${control("size")}</div>`;
+    side.innerHTML = `<h2 class="px p24">${nameOf(id)}${flag(id)}</h2><div class="acts">${this.acts(id)}</div><div class="rows">${id.startsWith(GLASS) ? control("shape") : id === "christmas" ? "" : packOf(id) ? control("picture", t("小貓", "小猫")) : control("face") + control("picture")}${control("size")}</div>`;
     return [left, side];
   }
 
@@ -982,19 +993,27 @@ export class House {
       newer || here ? rw(t("更新了什麼", "更新了什么"), more, 'data-panel="news"') : "",
       pr(t("上次檢查", "上次检查"), `${failed ? t("沒有連上", "没有连上") : checkedMs ? px(clock) : t("還沒有", "还没有")}<button class="bt" style="margin-left:12px" data-check>${t("現在檢查", "现在检查")}</button>`),
       `<button class="rw" data-remind role="switch" aria-checked="${on}"><span>${t("有新版本時提醒", "有新版本时提醒")}</span><span class="val">${knob(on)}</span></button>`,
+      `<button class="rw" data-skins role="switch" aria-checked="${store.companion.skinsOn}"><span>${t("皮膚自動更新", "皮肤自动更新")}</span><span class="val">${knob(store.companion.skinsOn)}</span></button>`,
     ];
   }
 
   /** Asks whether there is a newer 喵撲: by itself after the rooms are up, or at once when the person asks. */
   private async checkUpdates(atOnce: boolean): Promise<void> {
-    store.updates = await api.checkUpdates(atOnce);
+    const { skins, ...updates } = await api.checkUpdates(atOnce);
+    store.updates = updates;
+    if (skins.length) {
+      store.packs = await api.skinPacks();
+      this.fill(CLOSET);
+      const names = skins.map(nameOf).join("、");
+      this.say(t(`衣櫥裡多了${names}`, `衣橱里多了${names}`));
+    }
     this.fill(HOME);
     this.fill(SETTINGS);
     if (this.panel === "about") this.open("about");
   }
 
-  private async remind(): Promise<void> {
-    store.companion = await api.updateCompanion({ updatesOn: !store.companion.updatesOn });
+  private async turnUpdates(patch: CompanionPatch): Promise<void> {
+    store.companion = await api.updateCompanion(patch);
     this.fill(HOME);
     this.open("about");
   }
@@ -1116,7 +1135,8 @@ export class House {
       else if (d.quit !== undefined) void api.quitApp();
       else if (d.download !== undefined) void api.openDownloadPage();
       else if (d.check !== undefined) void this.checkUpdates(true);
-      else if (d.remind !== undefined) void this.remind();
+      else if (d.remind !== undefined) void this.turnUpdates({ updatesOn: !store.companion.updatesOn });
+      else if (d.skins !== undefined) void this.turnUpdates({ skinsOn: !store.companion.skinsOn });
       else if (d.file !== undefined) {
         const photo = this.photos.photos.find((p) => p.file === d.file);
         if (photo) lightbox(photo);

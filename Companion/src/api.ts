@@ -20,8 +20,26 @@ export type * from "./lounge_types";
 
 export type Platform = "mac" | "windows";
 export type FestivalKey = "christmas" | "home";
-/** The closet's skins: 日常玻璃, 字景, or a festival's skin kept on after its days. */
-export type SkinKey = "daily" | "glyph" | FestivalKey;
+/** The closet's skins: `daily` 日常玻璃, `glyph` 字景, a festival's skin kept on after its days, or a skin package's id. */
+export type SkinKey = string;
+/** A skin package (src-tauri/src/packs.rs). */
+export interface SkinPack {
+  id: string;
+  /** 繁體中文, 简体中文. */
+  name: [string, string];
+  /** By day, by night. */
+  colors: [PackColors, PackColors];
+}
+export interface PackColors {
+  paper: string;
+  edge: string;
+  ink: string;
+  mute: string;
+  /** The selected word's fill, top and bottom. */
+  pill: [string, string];
+  on: string;
+  accent: string;
+}
 /** The festival whose skin goes on by itself now (src-tauri/src/festivals.rs). */
 export interface FestivalSkin {
   id: string;
@@ -129,7 +147,7 @@ export interface Settings {
   mixJapanese: boolean;
   candidateTextSize: TextSize;
   /** Which candidate window the input method draws; follows the worn skin ("glyph" = 字景, else "glass"). */
-  candidateSkin: "glass" | "glyph" | FestivalKey;
+  candidateSkin: string;
   /** Candidates in the closed row. */
   candidateCount: 5 | 7 | 9;
   candidateDirection: "row" | "column";
@@ -179,6 +197,7 @@ export interface CompanionState {
   catsOut: boolean;
   achievementsOn: boolean;
   updatesOn: boolean;
+  skinsOn: boolean;
   progress: { epoch: number; lastDay: number; lifetimeDays: number; maxDayGraphemes: number; unlocked: string[] };
   share: Share;
   explained: Switch[];
@@ -191,6 +210,7 @@ export interface CompanionPatch {
   catsOut?: boolean;
   achievementsOn?: boolean;
   updatesOn?: boolean;
+  skinsOn?: boolean;
   share?: boolean;
   shareApp?: boolean;
   shareTrack?: boolean;
@@ -350,7 +370,9 @@ export const api = {
   uninstallSystemComponents: () => call<string>("uninstall_system_components"),
   festivalNow: () => call<FestivalSkin | null>("festival_now"),
   updates: () => call<UpdatesView>("updates_view"),
-  checkUpdates: (atOnce: boolean) => call<UpdatesView>("updates_check", { atOnce }),
+  /** `skins`: the ids of the skins that came with it. */
+  checkUpdates: (atOnce: boolean) => call<UpdatesView & { skins: string[] }>("updates_check", { atOnce }),
+  skinPacks: () => call<SkinPack[]>("skin_packs"),
   updatesTold: () => call<void>("updates_told"),
   openDownloadPage: () => call<void>("open_download_page"),
   bookFestivals: (firstDay: number, lastDay: number) => call<FestivalDay[]>("book_festivals", { firstDay, lastDay }),
@@ -403,7 +425,7 @@ const fake = {
     deskPets: true, catsOn: true, typingSeat: "split", activityStats: params.has("activity"), activityPaused: false, activityHidden: ["com.apple.Safari"],
   } as Settings,
   companion: {
-    firstRunDone: true, skin: "glyph", cloudOptIn: false, catsOut: true, achievementsOn: true, updatesOn: true,
+    firstRunDone: true, skin: "glyph", cloudOptIn: false, catsOut: true, achievementsOn: true, updatesOn: true, skinsOn: true,
     progress: { epoch: 1, lastDay: 0, lifetimeDays: 0, maxDayGraphemes: 0, unlocked: ["CHARS_1", "LOCAL_DAWN"] },
     share: { on: false, showApp: false, showTrack: false, limit: "hour", endsAtMs: 0, day: 0 }, explained: [],
   } as CompanionState,
@@ -563,9 +585,22 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
       const notes = { hant: ["候選窗固定顯示 7 個，展開看全部", "皮膚換成字景"], hans: ["候选窗固定显示 7 个，展开看全部", "皮肤换成字景"] };
       return {
         checks: true, build, checkedMs: Date.now() - 600_000, failed: how === "failed", newer: how === "new" ? { version: `26A${String(build + 1).padStart(3, "0")}`, build: build + 1, notes } : null,
-        this: how === "done" ? notes : null, fresh: how === "done",
-      } satisfies UpdatesView;
+        this: how === "done" ? notes : null, fresh: how === "done", skins: [],
+      } satisfies UpdatesView & { skins: string[] };
     }
+    case "skin_packs":
+      // `?packs` has one.
+      return (
+        params.has("packs")
+          ? [{
+              id: "soft_gel", name: ["軟膠", "软胶"],
+              colors: [
+                { paper: "#F1E8DE", edge: "#E8DCCF", ink: "#46372F", mute: "#665448", pill: ["#F08F72", "#F08F72"], on: "#391A10", accent: "#A23F22" },
+                { paper: "#352D33", edge: "#2A2329", ink: "#F6E9E0", mute: "#C3B2AD", pill: ["#D9775B", "#D9775B"], on: "#2A120A", accent: "#B95A3E" },
+              ],
+            }]
+          : []
+      ) satisfies SkinPack[];
     case "book_festivals":
       return ([
         { day: 20812, id: "christmas", name: ["聖誕節", "圣诞节"], main: true },

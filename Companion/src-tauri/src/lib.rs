@@ -30,6 +30,7 @@ pub mod lounge_paragon;
 pub mod lounge_stories;
 pub mod mobile_sync;
 pub mod now_playing;
+pub mod packs;
 pub mod pad;
 pub mod paths;
 pub mod photos;
@@ -91,6 +92,7 @@ pub struct AppState {
     /// 生活照: the cache and its network threads (leaked once: it lives as long as the process).
     photos: &'static photos::Photos,
     updates: updates::Updates,
+    packs: packs::Packs,
     /// Monotonic process start instant for anti-macro pad guard and focus sessions.
     started_at: Instant,
     /// Active focus session start timestamp in monotonic milliseconds (`None` when idle).
@@ -124,6 +126,7 @@ impl AppState {
             glyph: glyph::Glyph::default(),
             photos: Box::leak(Box::new(photos::Photos::new(&data_path))),
             updates: updates::Updates::new(&data_path, platform == Platform::Windows),
+            packs: packs::Packs::new(&data_path),
             started_at: Instant::now(),
             focus_started_ms: Mutex::new(None),
             pad_guard: Mutex::new(pad::PadGuard::default()),
@@ -407,16 +410,26 @@ fn updates_view(state: tauri::State<'_, AppState>) -> Result<updates::UpdatesVie
     Ok(state.updates.view(clock::now().wall().ms))
 }
 
-/// `at_once`: the person pressed 「現在檢查」. Otherwise at most once an hour, and not with the reminder off.
+/// What a check found, with the ids of the skins that came.
+#[derive(Serialize)]
+struct Checked {
+    #[serde(flatten)]
+    view: updates::UpdatesView,
+    skins: Vec<String>,
+}
+
+/// `at_once`: the person pressed 「現在檢查」. Otherwise at most once an hour, and not with both switches off.
 #[tauri::command]
-async fn updates_check(app: AppHandle, at_once: bool) -> Result<updates::UpdatesView, String> {
+async fn updates_check(app: AppHandle, at_once: bool) -> Result<Checked, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let now = clock::now().wall().ms;
-        if at_once || state.companion.read().map_err(text)?.updates_on {
+        let on = state.companion.read().map_err(text)?;
+        if at_once || on.updates_on || on.skins_on {
             state.updates.check(at_once, now).map_err(text)?;
         }
-        Ok(state.updates.view(now))
+        let skins = if on.skins_on { state.updates.skins(&state.packs, now).map_err(text)? } else { Vec::new() };
+        Ok(Checked { view: state.updates.view(now), skins })
     })
     .await
     .map_err(text)?
@@ -613,7 +626,7 @@ fn companion_read(state: tauri::State<'_, AppState>) -> Result<CompanionState, S
 #[tauri::command]
 async fn companion_update(app: AppHandle, state: tauri::State<'_, AppState>, patch: Patch) -> Result<CompanionState, String> {
     let updated = state.companion.update(&patch, clock::now().wall()).map_err(text)?;
-    // The worn skin decides the candidate window too: 字景 for "glyph", the glass for every other skin.
+    // The worn skin decides the candidate window too.
     if patch.skin.is_some() {
         let _ = settings::sync_candidate_skin(state.settings.as_ref(), &updated.skin);
     }
@@ -931,6 +944,8 @@ pub fn run() {
             updates_view,
             updates_check,
             updates_told,
+            packs::skin_packs,
+            packs::pack_picture,
             open_download_page,
             voyage::flight_shader,
             voyage::flight_picture,

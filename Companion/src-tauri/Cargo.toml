@@ -37,6 +37,8 @@ meowpuut-glyph = { path = "../../Engine/crates/meowpuut-glyph" }
 # Which days a festival's skin goes on by itself, and 「回家」's flight (voyage.rs).
 meowpuut-candidates = { path = "../../Engine/crates/meowpuut-candidates" }
 meowpuut-voyage = { path = "../../Engine/closed/crates/meowpuut-voyage" }
+# The skin packages (packs.rs): the same checks and pictures as the input method's.
+meowpuut-ffi = { path = "../../Engine/crates/meowpuut-ffi", features = ["glyph"] }
 # 生活照 (photos.rs): plain GETs of the phones' public photo bucket. Blocking and small (no async runtime of its own);
 # rustls with the bundled roots, so no system TLS differences between the two platforms. The only HTTP client here:
 # Tauri's own tree has reqwest only for wasm.
@@ -86,6 +88,8 @@ tempfile = "3"
 # opt-in sharing mode. Off by default, so a normal build needs no Steam and links no steam_api. Development uses App ID
 # 480 (Valve's public test app "Spacewar") from `steam_appid.txt` in this folder; see README「Steam」.
 steam = ["dep:steamworks", "dep:steamworks-sys"]
+# Development only: takes the skin packages signed with the published test key.
+test-skins = ["meowpuut-ffi/skin-test-keys"]
 # Development only, macOS: MEOWPUUT_CAPTURE=<file.png> makes the window photograph its own page (WKWebView
 # takeSnapshot) after MEOWPUUT_CAPTURE_DELAY_MS (default 2500) and quit. Needs no screen-recording permission.
 devcapture = [

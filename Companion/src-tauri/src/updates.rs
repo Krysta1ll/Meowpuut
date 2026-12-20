@@ -1,8 +1,9 @@
 //! The signed list of what is new (design-preview/skins-2027/自動更新.md, format 1; the phones read the same file). The
 //! app asks for it while its window is open, at most once an hour, and says when there is a newer 喵撲. It installs
-//! nothing: the download page opens in the browser. The input method never goes online.
+//! no program: the download page opens in the browser. New skin packages it downloads. The input method never goes online.
 
-use crate::{files, photos};
+use crate::{files, packs::Packs, photos};
+use ring::digest;
 use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -58,6 +59,44 @@ struct Apps {
     android: Option<Android>,
 }
 
+/// A skin package. The list may hold other kinds of `packs` too; those are the phones'.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Skin {
+    id: String,
+    rev: u32,
+    url: String,
+    size: u64,
+    sha256: String,
+    min_build: MinBuild,
+    from: Option<String>,
+    until: Option<String>,
+}
+
+/// A platform that is not named does not get the package.
+#[derive(Deserialize)]
+struct MinBuild {
+    macos: Option<u32>,
+    windows: Option<u32>,
+}
+
+impl Skin {
+    fn holds(&self) -> bool {
+        crate::packs::is_id(&self.id) && is_ours(&self.url, &self.sha256) && [&self.from, &self.until].into_iter().flatten().all(|t| time(t).is_some())
+    }
+
+    fn is_for(&self, windows: bool, build: u32, now_ms: i64) -> bool {
+        let at = |t: &Option<String>| t.as_deref().and_then(time);
+        (if windows { self.min_build.windows } else { self.min_build.macos }).is_some_and(|b| b <= build) && at(&self.from).is_none_or(|t| t <= now_ms) && at(&self.until).is_none_or(|t| now_ms < t)
+    }
+}
+
+/// Only the skins of `packs`; what another kind holds is not looked at.
+fn skins<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Skin>, D::Error> {
+    let all = Vec::<serde_json::Value>::deserialize(from)?;
+    all.into_iter().filter(|p| p["kind"] == "skin").map(|p| serde_json::from_value(p).map_err(serde::de::Error::custom)).collect()
+}
+
 #[derive(Deserialize)]
 struct List {
     serial: u64,
@@ -65,6 +104,8 @@ struct List {
     rollout: u8,
     #[serde(default)]
     apps: Apps,
+    #[serde(default, deserialize_with = "skins")]
+    packs: Vec<Skin>,
 }
 
 /// Why a list is not used; the names are the shared cases'.
@@ -82,9 +123,13 @@ fn time(text: &str) -> Option<i64> {
     (text.len() == 20).then(|| chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%SZ").ok())?.map(|t| t.and_utc().timestamp_millis())
 }
 
-fn is_ours(android: &Android) -> bool {
-    let path = android.url.strip_prefix(HOST).unwrap_or_default();
-    !path.is_empty() && !path.contains(['?', '#']) && android.sha256.len() == 64 && android.sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+fn is_ours(url: &str, sha256: &str) -> bool {
+    let path = url.strip_prefix(HOST).unwrap_or_default();
+    !path.is_empty() && !path.contains(['?', '#']) && sha256.len() == 64 && sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The signature over the exact bytes first; nothing is parsed before it holds.
@@ -102,7 +147,7 @@ fn open(bytes: &[u8], signature: &[u8], key: &[u8; 32], now_ms: i64, last_serial
     let list: List = serde_json::from_slice(bytes).map_err(|_| Refusal::Malformed)?;
     let expires = time(&list.expires).ok_or(Refusal::Malformed)?;
     // Another platform's entry is of no use here, but a list one platform refuses is refused by all.
-    if list.rollout > 100 || !list.apps.android.as_ref().is_none_or(is_ours) {
+    if list.rollout > 100 || !list.apps.android.as_ref().is_none_or(|a| is_ours(&a.url, &a.sha256)) || !list.packs.iter().all(Skin::holds) {
         return Err(Refusal::Malformed);
     }
     if expires <= now_ms {
@@ -229,6 +274,29 @@ impl Updates {
         self.save(&state)
     }
 
+    /// Downloads the skins that are new or newer than those here, and gives the ids of the new ones. Blocks on the network.
+    pub fn skins(&self, packs: &Packs, now_ms: i64) -> io::Result<Vec<String>> {
+        self.skins_of(BUILD.parse().expect("build.rs wrote a number"), packs, now_ms, |url, size| photos::get(url, None, size))
+    }
+
+    fn skins_of(&self, build: u32, packs: &Packs, now_ms: i64, get: impl Fn(&str, u64) -> Option<Vec<u8>>) -> io::Result<Vec<String>> {
+        let _one = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let state = self.state();
+        let Some(list) = self.kept(now_ms, state.serial).filter(|l| state.draw.is_some_and(|d| d < l.rollout)) else { return Ok(Vec::new()) };
+        let mut new = Vec::new();
+        for skin in list.packs.iter().filter(|s| s.size <= crate::packs::MAX_BYTES && s.is_for(self.windows, build, now_ms)) {
+            let here = packs.revision(&skin.id);
+            if here.is_some_and(|r| r >= skin.rev) {
+                continue;
+            }
+            let bytes = get(&skin.url, skin.size).filter(|b| b.len() as u64 == skin.size && hex(digest::digest(&digest::SHA256, b).as_ref()) == skin.sha256);
+            if bytes.is_some_and(|b| packs.keep(&skin.id, skin.rev, &skin.sha256, &b).is_ok_and(|kept| kept)) && here.is_none() {
+                new.push(skin.id.clone());
+            }
+        }
+        Ok(new)
+    }
+
     /// The news of this build was shown; on the first run ever there is none to show.
     pub fn told(&self) -> io::Result<()> {
         let _one = self.lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -279,6 +347,17 @@ mod tests {
             };
             assert_eq!(result, case.expect, "{}", case.name);
         }
+    }
+
+    #[test]
+    fn which_skins_are_for_this_computer() {
+        let skin = |more: &str| serde_json::from_str::<Skin>(&format!(r#"{{"id":"soft_gel","rev":1,"url":"{HOST}a","size":1,"sha256":"{}","minBuild":{{"macos":38}}{more}}}"#, "0".repeat(64))).unwrap();
+        let now = time("2026-12-20T00:00:00Z").unwrap();
+        let mac = |more: &str, build| skin(more).is_for(false, build, now);
+        assert!(mac("", 38) && !mac("", 37) && !skin("").is_for(true, 99, now));
+        assert!(!mac(r#","from":"2026-12-20T00:00:01Z""#, 38) && mac(r#","from":"2026-12-20T00:00:00Z""#, 38));
+        assert!(!mac(r#","until":"2026-12-20T00:00:00Z""#, 38));
+        assert!(skin("").holds() && !skin(r#","until":"tomorrow""#).holds());
     }
 
     #[test]

@@ -176,7 +176,7 @@ pub async fn scroll_roller(app: tauri::State<'_, crate::AppState>, right: bool, 
     })
 }
 
-fn raw(width: u32, height: u32, words: &[u32], rgba: Vec<u8>) -> Response {
+pub(crate) fn raw(width: u32, height: u32, words: &[u32], rgba: Vec<u8>) -> Response {
     let mut out = Vec::with_capacity(HEADER_WORDS * 4 + rgba.len());
     out.extend_from_slice(&width.to_le_bytes());
     out.extend_from_slice(&height.to_le_bytes());

@@ -12,8 +12,16 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "Companion.json";
-/// What the closet holds: 日常玻璃 and 字景, the two the input methods can draw.
-pub const SKINS: [&str; 4] = ["daily", "glyph", "christmas", "home"];
+/// What the closet holds besides the skin packages ([`crate::packs`]).
+const SKINS: [&str; 4] = ["daily", "glyph", "christmas", "home"];
+/// The earlier closet's other skins dressed only the pages; the candidate window under them was the glass.
+const EARLIER: [&str; 3] = ["classic", "pixel", "centenary"];
+
+/// One of [`SKINS`], or an id a package may have. A package that is gone is 字景 on the candidate window.
+fn wearable(skin: &str) -> bool {
+    SKINS.contains(&skin) || (crate::packs::is_id(skin) && !EARLIER.contains(&skin))
+}
+
 /// The switches whose first turn-on shows the explanation page.
 pub const EXPLAINED: [&str; 5] = ["record", "share", "app", "track", "cloud"];
 /// 「1 小時」.
@@ -91,6 +99,8 @@ pub struct CompanionState {
     pub achievements_on: bool,
     /// Says when there is a newer 喵撲 ([`crate::updates`]). Off: the list is asked for only by hand.
     pub updates_on: bool,
+    /// Downloads new skins and newer ones of those here, by the same list.
+    pub skins_on: bool,
     pub progress: Progress,
     pub share: Share,
     /// Switches ([`EXPLAINED`]) whose explanation page was shown and accepted.
@@ -114,6 +124,7 @@ impl Default for CompanionState {
             cats_out: true,
             achievements_on: true,
             updates_on: true,
+            skins_on: true,
             progress: Progress::default(),
             share: Share::default(),
             explained: Vec::new(),
@@ -134,6 +145,7 @@ pub struct Patch {
     pub cats_out: Option<bool>,
     pub achievements_on: Option<bool>,
     pub updates_on: Option<bool>,
+    pub skins_on: Option<bool>,
     pub share: Option<bool>,
     pub share_app: Option<bool>,
     pub share_track: Option<bool>,
@@ -162,7 +174,7 @@ impl CompanionState {
         if let Some(v) = patch.first_run_done {
             self.first_run_done = v;
         }
-        if let Some(v) = patch.skin.as_deref().filter(|v| SKINS.contains(v)) {
+        if let Some(v) = patch.skin.as_deref().filter(|v| wearable(v)) {
             self.skin = v.to_owned();
         }
         if let Some(v) = patch.cloud_opt_in {
@@ -183,6 +195,9 @@ impl CompanionState {
         }
         if let Some(v) = patch.updates_on {
             self.updates_on = v;
+        }
+        if let Some(v) = patch.skins_on {
+            self.skins_on = v;
         }
         let was = (self.share.on, self.share.limit);
         if let Some(v) = patch.share_limit {
@@ -221,9 +236,8 @@ impl Companion {
     pub fn read(&self) -> io::Result<CompanionState> {
         let bytes = files::read_limited(&self.file, 65_536)?;
         let mut state: CompanionState = serde_json::from_slice(&bytes).unwrap_or_default();
-        if !SKINS.contains(&state.skin.as_str()) {
-            // The earlier closet's other skins dressed only the pages; the candidate window under them was the glass.
-            let glass = ["classic", "pixel", "centenary"].contains(&state.skin.as_str());
+        if !wearable(&state.skin) {
+            let glass = EARLIER.contains(&state.skin.as_str());
             state.skin = if glass { "daily".to_owned() } else { CompanionState::default().skin };
         }
         state.explained.retain(|e| EXPLAINED.contains(&e.as_str()));
@@ -269,7 +283,7 @@ mod tests {
         let old = c.read().unwrap();
         assert!(old.first_run_done && old.achievements_on && !old.share.on);
         assert_eq!(old.skin, "glyph");
-        for (stored, worn) in [("centenary", "daily"), ("daily", "daily"), ("nonsense", "glyph")] {
+        for (stored, worn) in [("centenary", "daily"), ("daily", "daily"), ("soft_gel", "soft_gel"), ("no such", "glyph")] {
             std::fs::write(tmp.path().join(FILE_NAME), format!(r#"{{"skin":"{stored}"}}"#)).unwrap();
             assert_eq!(c.read().unwrap().skin, worn);
         }

@@ -1,7 +1,7 @@
 // What the pages read: loaded once when the window opens and again after each change. Every number comes from the
 // backend; the pages compute nothing that is stored anywhere.
 
-import { api, type AppInfo, type CompanionState, type FestivalSkin, type MobileSyncStatus, type Road, type SettingsView, type ShareStatus, type SteamView, type Summary, type UpdatesView } from "./api";
+import { api, type AppInfo, type CompanionState, type FestivalSkin, type MobileSyncStatus, type Road, type SettingsView, type ShareStatus, type SkinPack, type SteamView, type Summary, type UpdatesView } from "./api";
 import { todayIndex } from "./dates";
 import { invoke } from "@tauri-apps/api/core";
 import { hasEngine } from "./glyph";
@@ -16,6 +16,8 @@ export const store = {
   /** The festival of today, whose skin goes on by itself. */
   festival: null as FestivalSkin | null,
   updates: null as unknown as UpdatesView,
+  /** The skin packages there are. */
+  packs: [] as SkinPack[],
   steam: null as unknown as SteamView,
   mobileSync: null as MobileSyncStatus | null,
   mobileSyncNote: "" as string,
@@ -26,7 +28,7 @@ export const store = {
 export async function loadAll(): Promise<void> {
   store.info = await api.appInfo();
   if (hasEngine) adoptGlyphTokens(await invoke<Parameters<typeof adoptGlyphTokens>[0]>("glyph_tokens").catch(() => []));
-  const [summary, road, settings, companion, steam, mobileSync, shareStatus, festival, updates] = await Promise.all([
+  const [summary, road, settings, companion, steam, mobileSync, shareStatus, festival, updates, packs] = await Promise.all([
     api.ledger().catch((e) => fail(e, emptySummary())),
     api.road().catch(() => null),
     api.settings().catch((e) => fail(e, null as unknown as SettingsView)),
@@ -36,8 +38,9 @@ export async function loadAll(): Promise<void> {
     api.shareStatus().catch(() => null),
     api.festivalNow(),
     api.updates(),
+    api.skinPacks(),
   ]);
-  Object.assign(store, { summary, road, settings, companion, steam, mobileSync, shareStatus, festival, updates });
+  Object.assign(store, { summary, road, settings, companion, steam, mobileSync, shareStatus, festival, updates, packs });
 }
 
 export async function reloadSteam(): Promise<void> {
