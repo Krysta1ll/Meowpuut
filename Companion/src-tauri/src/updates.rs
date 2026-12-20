@@ -1,0 +1,300 @@
+//! The signed list of what is new (design-preview/skins-2027/自動更新.md, format 1; the phones read the same file). The
+//! app asks for it while its window is open, at most once an hour, and says when there is a newer 喵撲. It installs
+//! nothing: the download page opens in the browser. The input method never goes online.
+
+use crate::{files, photos};
+use ring::signature::{UnparsedPublicKey, ED25519};
+use serde::{Deserialize, Serialize};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+const FORMAT: u64 = 1;
+const MAX_BYTES: u64 = 256 * 1024;
+const HOST: &str = "https://dl.meowpuut.com/";
+const LIST_URL: &str = "https://dl.meowpuut.com/updates-v1.json";
+pub const DOWNLOAD_PAGE: &str = "https://meowpuut.com/#/download";
+const EVERY_MS: i64 = 3_600_000;
+
+/// This 喵撲's build, the number after 26A (build.rs reads it where the packages do).
+pub const BUILD: &str = env!("MEOWPUUT_BUILD");
+
+/// Debug builds trust the published test key of the shared cases; a release trusts `update-key.pub`, and without that
+/// file it trusts nobody and never asks.
+#[cfg(debug_assertions)]
+const KEY: Option<[u8; 32]> = Some([
+    0xb9, 0xf2, 0xb4, 0x2e, 0x8b, 0x89, 0xc3, 0xa0, 0xdb, 0xba, 0x12, 0xa0, 0x6b, 0xc2, 0x8c, 0xaa, 0x76, 0xdc, 0x0e, 0x72, 0x7d, 0xec, 0x06, 0x19, 0x68, 0xe4, 0xb8, 0x7c, 0xb8, 0x1a, 0x2b, 0xe2,
+]);
+#[cfg(not(debug_assertions))]
+const KEY: Option<[u8; 32]> = include!(concat!(env!("OUT_DIR"), "/update_key.rs"));
+
+/// Bullet lines in both Chinese scripts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notes {
+    #[serde(rename(deserialize = "zh-Hant", serialize = "hant"))]
+    hant: Vec<String>,
+    #[serde(rename(deserialize = "zh-Hans", serialize = "hans"))]
+    hans: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Release {
+    pub version: String,
+    pub build: u32,
+    pub notes: Notes,
+}
+
+#[derive(Deserialize)]
+struct Android {
+    url: String,
+    sha256: String,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Apps {
+    macos: Option<Release>,
+    windows: Option<Release>,
+    android: Option<Android>,
+}
+
+#[derive(Deserialize)]
+struct List {
+    serial: u64,
+    expires: String,
+    rollout: u8,
+    #[serde(default)]
+    apps: Apps,
+}
+
+/// Why a list is not used; the names are the shared cases'.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    Signature,
+    Format,
+    Malformed,
+    Expired,
+    Rollback,
+}
+
+/// `2027-01-31T00:00:00Z`, the one spelling the format allows, in ms since 1970.
+fn time(text: &str) -> Option<i64> {
+    (text.len() == 20).then(|| chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%SZ").ok())?.map(|t| t.and_utc().timestamp_millis())
+}
+
+fn is_ours(android: &Android) -> bool {
+    let path = android.url.strip_prefix(HOST).unwrap_or_default();
+    !path.is_empty() && !path.contains(['?', '#']) && android.sha256.len() == 64 && android.sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The signature over the exact bytes first; nothing is parsed before it holds.
+fn open(bytes: &[u8], signature: &[u8], key: &[u8; 32], now_ms: i64, last_serial: u64) -> Result<List, Refusal> {
+    UnparsedPublicKey::new(&ED25519, key).verify(bytes, signature).map_err(|_| Refusal::Signature)?;
+    // The version alone first: a later format may change every other field.
+    #[derive(Deserialize)]
+    struct Version {
+        format: u64,
+    }
+    let version: Version = serde_json::from_slice(bytes).map_err(|_| Refusal::Malformed)?;
+    if version.format != FORMAT {
+        return Err(Refusal::Format);
+    }
+    let list: List = serde_json::from_slice(bytes).map_err(|_| Refusal::Malformed)?;
+    let expires = time(&list.expires).ok_or(Refusal::Malformed)?;
+    // Another platform's entry is of no use here, but a list one platform refuses is refused by all.
+    if list.rollout > 100 || !list.apps.android.as_ref().is_none_or(is_ours) {
+        return Err(Refusal::Malformed);
+    }
+    if expires <= now_ms {
+        return Err(Refusal::Expired);
+    }
+    if list.serial < last_serial {
+        return Err(Refusal::Rollback);
+    }
+    Ok(list)
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct State {
+    /// The newest list ever accepted.
+    serial: u64,
+    /// 0 to 99, drawn once on this computer and never sent: a list with a smaller `rollout` is not for it yet.
+    draw: Option<u8>,
+    checked_ms: i64,
+    /// The last check did not get a list.
+    failed: bool,
+    /// The build whose news was shown.
+    told: u32,
+}
+
+/// What the window shows.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatesView {
+    /// This build can check at all.
+    checks: bool,
+    build: u32,
+    checked_ms: i64,
+    failed: bool,
+    /// A newer 喵撲.
+    newer: Option<Release>,
+    /// What this build brought.
+    this: Option<Notes>,
+    /// It has not been shown since the update.
+    fresh: bool,
+}
+
+pub struct Updates {
+    dir: PathBuf,
+    windows: bool,
+    lock: Mutex<()>,
+}
+
+impl Updates {
+    pub fn new(data_dir: &Path, windows: bool) -> Self {
+        Self { dir: data_dir.join("Updates"), windows, lock: Mutex::new(()) }
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.dir.join(name)
+    }
+
+    fn state(&self) -> State {
+        std::fs::read(self.file("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    fn save(&self, state: &State) -> io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        files::replace(&self.file("state.json"), &serde_json::to_vec(state)?)
+    }
+
+    /// The list on disk, checked again as if it had just come.
+    fn kept(&self, now_ms: i64, serial: u64) -> Option<List> {
+        let (bytes, signature) = (std::fs::read(self.file("list.json")).ok()?, std::fs::read(self.file("list.json.sig")).ok()?);
+        open(&bytes, &signature, &KEY?, now_ms, serial).ok()
+    }
+
+    pub fn view(&self, now_ms: i64) -> UpdatesView {
+        let build: u32 = BUILD.parse().expect("build.rs wrote a number");
+        self.view_of(build, now_ms)
+    }
+
+    fn view_of(&self, build: u32, now_ms: i64) -> UpdatesView {
+        let state = self.state();
+        let (release, reached) = match self.kept(now_ms, state.serial) {
+            Some(list) => (if self.windows { list.apps.windows } else { list.apps.macos }, state.draw.is_some_and(|d| d < list.rollout)),
+            None => (None, false),
+        };
+        let this = release.as_ref().filter(|r| r.build == build).map(|r| r.notes.clone());
+        UpdatesView {
+            checks: KEY.is_some(),
+            build,
+            checked_ms: state.checked_ms,
+            failed: state.failed,
+            fresh: this.is_some() && state.told != 0 && state.told < build,
+            this,
+            newer: release.filter(|r| r.build > build && reached),
+        }
+    }
+
+    /// Asks for the list when the last check is an hour old, or at once. Blocks on the network.
+    pub fn check(&self, at_once: bool, now_ms: i64) -> io::Result<()> {
+        let _one = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let checked = self.state().checked_ms;
+        if KEY.is_none() || (!at_once && (checked..checked + EVERY_MS).contains(&now_ms)) {
+            return Ok(());
+        }
+        let got = photos::get(LIST_URL, None, MAX_BYTES).zip(photos::get(&format!("{LIST_URL}.sig"), None, 64));
+        self.take(got, now_ms)
+    }
+
+    /// Keeps a list that holds; anything else leaves the last one in place.
+    fn take(&self, got: Option<(Vec<u8>, Vec<u8>)>, now_ms: i64) -> io::Result<()> {
+        let mut state = self.state();
+        state.checked_ms = now_ms;
+        if state.draw.is_none() {
+            let mut byte = [0u8; 2];
+            getrandom::fill(&mut byte).map_err(|e| io::Error::other(e.to_string()))?;
+            state.draw = Some((u16::from_le_bytes(byte) % 100) as u8);
+        }
+        std::fs::create_dir_all(&self.dir)?;
+        let list = got.as_ref().zip(KEY).and_then(|((bytes, signature), key)| open(bytes, signature, &key, now_ms, state.serial).ok());
+        state.failed = list.is_none();
+        if let Some((list, (bytes, signature))) = list.zip(got) {
+            state.serial = list.serial;
+            files::replace(&self.file("list.json"), &bytes)?;
+            files::replace(&self.file("list.json.sig"), &signature)?;
+        }
+        self.save(&state)
+    }
+
+    /// The news of this build was shown; on the first run ever there is none to show.
+    pub fn told(&self) -> io::Result<()> {
+        let _one = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state();
+        state.told = BUILD.parse().expect("build.rs wrote a number");
+        self.save(&state)
+    }
+
+    /// The first run remembers the build, so that only a later one counts as an update.
+    pub fn first_run(&self) -> io::Result<()> {
+        if self.state().told == 0 { self.told() } else { Ok(()) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/update-list");
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Case {
+        name: String,
+        last_serial: u64,
+        now: String,
+        expect: String,
+    }
+    #[derive(Deserialize)]
+    struct Cases {
+        cases: Vec<Case>,
+    }
+
+    fn signed(name: &str) -> (Vec<u8>, Vec<u8>) {
+        let read = |end: &str| std::fs::read(format!("{CASES}/cases/{name}.json{end}")).unwrap();
+        (read(""), read(".sig"))
+    }
+
+    #[test]
+    fn the_cases_shared_with_the_phones() {
+        let all: Cases = serde_json::from_slice(&std::fs::read(format!("{CASES}/cases.json")).unwrap()).unwrap();
+        assert!(all.cases.len() >= 17);
+        for case in all.cases {
+            let (bytes, signature) = signed(&case.name);
+            let result = match open(&bytes, &signature, &KEY.unwrap(), time(&case.now).unwrap(), case.last_serial) {
+                Ok(_) => "accept".to_owned(),
+                Err(why) => format!("{why:?}").to_lowercase(),
+            };
+            assert_eq!(result, case.expect, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn a_list_that_fails_leaves_the_last_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let updates = Updates::new(tmp.path(), true);
+        let now = time("2026-12-20T00:00:00Z").unwrap();
+        updates.take(Some(signed("desktop")), now).unwrap();
+        let newer = |build| updates.view_of(build, now).newer.map(|r| r.build);
+        assert_eq!((newer(4), newer(5), newer(6)), (Some(5), None, None));
+        updates.take(Some(signed("bad-signature")), now + 1).unwrap();
+        assert_eq!(newer(4), Some(5));
+        assert!(updates.view_of(4, now).failed);
+        assert_eq!(updates.view_of(4, time("2027-02-01T00:00:00Z").unwrap()).newer, None, "expired");
+        // After the update its notes are news once.
+        updates.save(&State { told: 4, ..updates.state() }).unwrap();
+        assert!(updates.view_of(5, now).fresh && !updates.view_of(4, now).fresh);
+    }
+}

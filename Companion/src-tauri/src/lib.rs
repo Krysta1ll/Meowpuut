@@ -39,6 +39,7 @@ pub mod shot;
 pub mod sharing;
 pub mod steam;
 pub mod sync_inspect;
+pub mod updates;
 pub mod voyage;
 
 use activity::{ActivityLedger, ActivityView};
@@ -89,6 +90,7 @@ pub struct AppState {
     glyph: glyph::Glyph,
     /// 生活照: the cache and its network threads (leaked once: it lives as long as the process).
     photos: &'static photos::Photos,
+    updates: updates::Updates,
     /// Monotonic process start instant for anti-macro pad guard and focus sessions.
     started_at: Instant,
     /// Active focus session start timestamp in monotonic milliseconds (`None` when idle).
@@ -121,6 +123,7 @@ impl AppState {
             app_name_gate: Mutex::new(None),
             glyph: glyph::Glyph::default(),
             photos: Box::leak(Box::new(photos::Photos::new(&data_path))),
+            updates: updates::Updates::new(&data_path, platform == Platform::Windows),
             started_at: Instant::now(),
             focus_started_ms: Mutex::new(None),
             pad_guard: Mutex::new(pad::PadGuard::default()),
@@ -396,6 +399,38 @@ fn reveal(file: &Path, dir: &Path) -> std::io::Result<()> {
         let _ = exists;
         std::process::Command::new("xdg-open").arg(dir).spawn().map(drop)
     }
+}
+
+#[tauri::command]
+fn updates_view(state: tauri::State<'_, AppState>) -> Result<updates::UpdatesView, String> {
+    state.updates.first_run().map_err(text)?;
+    Ok(state.updates.view(clock::now().wall().ms))
+}
+
+/// `at_once`: the person pressed 「現在檢查」. Otherwise at most once an hour, and not with the reminder off.
+#[tauri::command]
+async fn updates_check(app: AppHandle, at_once: bool) -> Result<updates::UpdatesView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let now = clock::now().wall().ms;
+        if at_once || state.companion.read().map_err(text)?.updates_on {
+            state.updates.check(at_once, now).map_err(text)?;
+        }
+        Ok(state.updates.view(now))
+    })
+    .await
+    .map_err(text)?
+}
+
+#[tauri::command]
+fn updates_told(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    state.updates.told().map_err(text)
+}
+
+#[tauri::command]
+fn open_download_page() -> Result<(), String> {
+    let program = if cfg!(windows) { "explorer.exe" } else { "/usr/bin/open" };
+    std::process::Command::new(program).arg(updates::DOWNLOAD_PAGE).spawn().map(drop).map_err(text)
 }
 
 /// First run, step 3: the system's own keyboard settings, where 喵撲 is added by hand when adding it automatically
@@ -893,6 +928,10 @@ pub fn run() {
             uninstall_system_components,
             book_festivals,
             festival_now,
+            updates_view,
+            updates_check,
+            updates_told,
+            open_download_page,
             voyage::flight_shader,
             voyage::flight_picture,
             mobile_sync_status,

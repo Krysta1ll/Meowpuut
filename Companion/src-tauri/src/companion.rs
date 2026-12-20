@@ -89,6 +89,8 @@ pub struct CompanionState {
     pub cats_out: bool,
     /// Achievements go to Steam (default). Off: they stay on this computer (FINAL.md §6.2).
     pub achievements_on: bool,
+    /// Says when there is a newer 喵撲 ([`crate::updates`]). Off: the list is asked for only by hand.
+    pub updates_on: bool,
     pub progress: Progress,
     pub share: Share,
     /// Switches ([`EXPLAINED`]) whose explanation page was shown and accepted.
@@ -111,6 +113,7 @@ impl Default for CompanionState {
             cloud_delete_pending: false,
             cats_out: true,
             achievements_on: true,
+            updates_on: true,
             progress: Progress::default(),
             share: Share::default(),
             explained: Vec::new(),
@@ -130,6 +133,7 @@ pub struct Patch {
     pub cloud_opt_in: Option<bool>,
     pub cats_out: Option<bool>,
     pub achievements_on: Option<bool>,
+    pub updates_on: Option<bool>,
     pub share: Option<bool>,
     pub share_app: Option<bool>,
     pub share_track: Option<bool>,
@@ -176,6 +180,9 @@ impl CompanionState {
         }
         if let Some(v) = patch.achievements_on {
             self.achievements_on = v;
+        }
+        if let Some(v) = patch.updates_on {
+            self.updates_on = v;
         }
         let was = (self.share.on, self.share.limit);
         if let Some(v) = patch.share_limit {

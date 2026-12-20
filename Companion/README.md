@@ -78,10 +78,12 @@ Companion/
     styles.css
   src-tauri/
     src/lib.rs          指令：app_info、ledger_summary、ledger_clear、reveal_ledger、open_input_settings、
-                        settings_read、settings_write、companion_read、companion_update、steam_status、
+                        festival_now、updates_view、updates_check、updates_told、open_download_page、settings_read、settings_write、companion_read、companion_update、steam_status、
                         activity_view、activity_clear、pick_app、share_status、share_stop、presence_preview；開窗時的成就結算
     src/glyph.rs        字景的畫：scroll_open、scroll_tile、scroll_roller、scroll_share、scroll_last_place、lead_info、lead_picture、
                         road、place_picture、guide_picture；一律回二進位（64 位元組標頭＋RGBA），不是 base64
+    src/voyage.rs       跨年「回家」：flight_shader、flight_picture（天空由頁面用 WebGL 畫，rooms/flight.ts）
+    src/updates.rs      更新提醒：已簽章的更新清單（dl.meowpuut.com）、驗章、記住看過的版本；不自動安裝
     src/shot.rs         截一段的最後一步：檢查 PNG、交給 Steam 截圖庫（ISteamScreenshots）或存檔
     src/ledger.rs       帳本（讀、清除）
     src/activity.rs     時間帳本 Activity.bin（讀、清除）與「時間花在哪裡」頁的彙總
@@ -97,7 +99,8 @@ Companion/
     src/locale.rs       繁簡（跟系統語言，規則同 Mac 輸入法的 InterfaceText）
     src/cloud.rs        Steam 雲端（預設關）：逐機帳本檔、合併、關掉時刪除、只准固定長度帳本的關卡
     src/steam.rs        SteamApi trait、成就結算、steamworks-rs 的實作（steam 功能）
-    build.rs            steam 功能：把 Valve 的 steam_api 動態庫放到執行檔旁與 steam-redist/
+    update-key.pub      正式的更新公鑰（一行 base64，和手機同一把；現在還沒有，沒有時正式版不檢查更新）
+    build.rs            版本號（取自輸入法的打包檔）、更新公鑰；steam 功能：把 Valve 的 steam_api 動態庫放到執行檔旁與 steam-redist/
     steam_appid.txt     480（Valve 的公開測試 App「Spacewar」），只給開發用
     Info.plist、Entitlements.plist   「顯示正在聽的歌」的 Automation 說明文字與 Hardened Runtime 權限
     tauri.steam-macos.conf.json、tauri.steam-windows.conf.json   steam 版打包時把動態庫放進安裝包

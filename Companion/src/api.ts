@@ -29,6 +29,22 @@ export interface FestivalSkin {
   /** Its last day: month, day. */
   until: [number, number];
 }
+/** Bullet lines in both scripts. */
+export interface Notes {
+  hant: string[];
+  hans: string[];
+}
+export interface UpdatesView {
+  /** This build can check at all. */
+  checks: boolean;
+  build: number;
+  checkedMs: number;
+  failed: boolean;
+  newer: { version: string; build: number; notes: Notes } | null;
+  /** What this build brought, and whether that was shown yet. */
+  this: Notes | null;
+  fresh: boolean;
+}
 export type TextSize = "small" | "standard" | "large";
 export type TypingSeat = "split" | "glass";
 export type ShareLimit = "hour" | "today" | "untilOff";
@@ -162,6 +178,7 @@ export interface CompanionState {
   cloudOptIn: boolean;
   catsOut: boolean;
   achievementsOn: boolean;
+  updatesOn: boolean;
   progress: { epoch: number; lastDay: number; lifetimeDays: number; maxDayGraphemes: number; unlocked: string[] };
   share: Share;
   explained: Switch[];
@@ -173,6 +190,7 @@ export interface CompanionPatch {
   cloudOptIn?: boolean;
   catsOut?: boolean;
   achievementsOn?: boolean;
+  updatesOn?: boolean;
   share?: boolean;
   shareApp?: boolean;
   shareTrack?: boolean;
@@ -331,6 +349,10 @@ export const api = {
   deskSetOut: (out: boolean) => call<boolean>("desk_set_out", { out }),
   uninstallSystemComponents: () => call<string>("uninstall_system_components"),
   festivalNow: () => call<FestivalSkin | null>("festival_now"),
+  updates: () => call<UpdatesView>("updates_view"),
+  checkUpdates: (atOnce: boolean) => call<UpdatesView>("updates_check", { atOnce }),
+  updatesTold: () => call<void>("updates_told"),
+  openDownloadPage: () => call<void>("open_download_page"),
   bookFestivals: (firstDay: number, lastDay: number) => call<FestivalDay[]>("book_festivals", { firstDay, lastDay }),
   mobileSyncStatus: () => call<MobileSyncStatus>("mobile_sync_status"),
   mobileSyncCreatePass: () => call<MobileSyncStatus>("mobile_sync_create_pass"),
@@ -381,7 +403,7 @@ const fake = {
     deskPets: true, catsOn: true, typingSeat: "split", activityStats: params.has("activity"), activityPaused: false, activityHidden: ["com.apple.Safari"],
   } as Settings,
   companion: {
-    firstRunDone: true, skin: "glyph", cloudOptIn: false, catsOut: true, achievementsOn: true,
+    firstRunDone: true, skin: "glyph", cloudOptIn: false, catsOut: true, achievementsOn: true, updatesOn: true,
     progress: { epoch: 1, lastDay: 0, lifetimeDays: 0, maxDayGraphemes: 0, unlocked: ["CHARS_1", "LOCAL_DAWN"] },
     share: { on: false, showApp: false, showTrack: false, limit: "hour", endsAtMs: 0, day: 0 }, explained: [],
   } as CompanionState,
@@ -533,6 +555,16 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
       const day = params.get("day");
       if (day === "christmas") return { id: "christmas-2026", skin: day, until: [12, 27] } satisfies FestivalSkin;
       return day === "home" ? ({ id: "home-2027", skin: day, until: [1, 1] } satisfies FestivalSkin) : null;
+    }
+    case "updates_view":
+    case "updates_check": {
+      // `?update=new` has a newer 喵撲, `?update=done` is the first open after one.
+      const [build, how] = [platform === "windows" ? 4 : 37, params.get("update")];
+      const notes = { hant: ["候選窗固定顯示 7 個，展開看全部", "皮膚換成字景"], hans: ["候选窗固定显示 7 个，展开看全部", "皮肤换成字景"] };
+      return {
+        checks: true, build, checkedMs: Date.now() - 600_000, failed: how === "failed", newer: how === "new" ? { version: `26A${String(build + 1).padStart(3, "0")}`, build: build + 1, notes } : null,
+        this: how === "done" ? notes : null, fresh: how === "done",
+      } satisfies UpdatesView;
     }
     case "book_festivals":
       return ([

@@ -187,7 +187,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// A GET of at most `cap` bytes; `None` for anything but a plain 200.
-fn get(url: &str, accept: Option<&str>, cap: u64) -> Option<Vec<u8>> {
+pub(crate) fn get(url: &str, accept: Option<&str>, cap: u64) -> Option<Vec<u8>> {
     let mut request = agent().get(url);
     if let Some(accept) = accept {
         request = request.set("Accept", accept);

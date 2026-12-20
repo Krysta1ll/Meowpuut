@@ -1,0 +1,125 @@
+{
+  "about": "每一項對應 cases/<name>.json 和 .sig。now 是檢查時的時間，lastSerial 是上次收過的序號。make.py 產生，不要手改。",
+  "testPublicKey": "ufK0LouJw6DbuhKga8KMqnbcDnJ97AYZaOS4fLgaK+I=",
+  "cases": [
+    {
+      "name": "ok",
+      "why": "正常的清單",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "accept"
+    },
+    {
+      "name": "ok-same-serial",
+      "why": "序號和上次一樣，可以再收",
+      "lastSerial": 10,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "accept"
+    },
+    {
+      "name": "ok-minimal",
+      "why": "沒有 App、皮膚和開關",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "accept"
+    },
+    {
+      "name": "ok-unknown",
+      "why": "不認得的欄位、kind、platform、feature 跳過，其他照用",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "accept"
+    },
+    {
+      "name": "bad-signature",
+      "why": "簽章改了一個位元",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "signature"
+    },
+    {
+      "name": "wrong-key",
+      "why": "別的金鑰簽的",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "signature"
+    },
+    {
+      "name": "changed-body",
+      "why": "簽完之後內容被改",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "signature"
+    },
+    {
+      "name": "short-signature",
+      "why": "簽章檔不是 64 個位元組",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "signature"
+    },
+    {
+      "name": "new-format",
+      "why": "看不懂的格式版本",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "format"
+    },
+    {
+      "name": "expired",
+      "why": "過期",
+      "lastSerial": 0,
+      "now": "2027-01-31T00:00:00Z",
+      "expect": "expired"
+    },
+    {
+      "name": "rollback",
+      "why": "序號比上次收過的小",
+      "lastSerial": 11,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "rollback"
+    },
+    {
+      "name": "not-json",
+      "why": "簽章對，但不是 JSON",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "malformed"
+    },
+    {
+      "name": "serial-text",
+      "why": "serial 是文字",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "malformed"
+    },
+    {
+      "name": "other-host",
+      "why": "App 的網址不是我們的",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "malformed"
+    },
+    {
+      "name": "plain-http",
+      "why": "不是 https",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "malformed"
+    },
+    {
+      "name": "hash-upper",
+      "why": "SHA-256 用了大寫",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "malformed"
+    },
+    {
+      "name": "rollout-101",
+      "why": "分批比例超過 100",
+      "lastSerial": 0,
+      "now": "2026-12-20T00:00:00Z",
+      "expect": "malformed"
+    }
+  ]
+}

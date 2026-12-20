@@ -1,5 +1,9 @@
+use std::path::{Path, PathBuf};
+
 fn main() {
     steam_redistributable();
+    build_number();
+    update_key();
     tauri_build::build()
 }
 
@@ -15,7 +19,6 @@ fn main() {
 /// SDK downloaded from partner.steamgames.com for release builds), otherwise the copy of SDK 1.64's redistributable
 /// that ships inside the steamworks-sys crate in cargo's registry.
 fn steam_redistributable() {
-    use std::path::{Path, PathBuf};
     println!("cargo:rerun-if-env-changed=STEAM_SDK_LOCATION");
     if std::env::var_os("CARGO_FEATURE_STEAM").is_none() {
         return;
@@ -72,4 +75,49 @@ fn steam_redistributable() {
     if let Some(manifest) = std::env::var_os("CARGO_MANIFEST_DIR") {
         copy(&PathBuf::from(manifest).join("steam-redist"));
     }
+}
+
+/// 喵撲's build number, from the one place each platform's package takes it.
+fn build_number() {
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    let (file, before) = if windows { ("../../scripts/package-windows.sh", "BUILD_ID=26A") } else { ("../../Resources/Info.plist", "<key>CFBundleVersion</key>\n\t<string>") };
+    println!("cargo:rerun-if-changed={file}");
+    let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{file}: {e}"));
+    let digits: String = text.split_once(before).map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect()).unwrap_or_default();
+    let build: u32 = digits.parse().unwrap_or_else(|_| panic!("{file}: no build number after {before:?}"));
+    println!("cargo:rustc-env=MEOWPUUT_BUILD={build}");
+}
+
+/// `update-key.pub`: the owner's Ed25519 public key as one line of base64, the same file the phones have. Without it a
+/// release never checks for updates. The test key is public, so a release must not trust it.
+fn update_key() {
+    const FILE: &str = "update-key.pub";
+    const TEST: &str = "ufK0LouJw6DbuhKga8KMqnbcDnJ97AYZaOS4fLgaK+I=";
+    println!("cargo:rerun-if-changed={FILE}");
+    let key = match std::fs::read_to_string(FILE) {
+        Ok(text) => {
+            let text = text.trim();
+            assert!(text != TEST, "{FILE} holds the public test key");
+            let bytes = base64(text).filter(|b| b.len() == 32).unwrap_or_else(|| panic!("{FILE} is not 32 bytes in base64"));
+            format!("Some({bytes:?})")
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "None".to_owned(),
+        Err(e) => panic!("{FILE}: {e}"),
+    };
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets it"));
+    std::fs::write(out.join("update_key.rs"), key).expect("OUT_DIR is writable");
+}
+
+fn base64(text: &str) -> Option<Vec<u8>> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let (mut out, mut held, mut bits) = (Vec::new(), 0u32, 0);
+    for c in text.trim_end_matches('=').bytes() {
+        held = held << 6 | ALPHABET.iter().position(|&a| a == c)? as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((held >> bits) as u8);
+        }
+    }
+    Some(out)
 }

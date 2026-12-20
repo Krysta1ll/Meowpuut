@@ -51,6 +51,8 @@ const knob = (on: boolean): string => `<span class="swi${on ? " on" : ""}"></spa
 const rw = (name: string, value: string, data = ""): string =>
   data ? `<button class="rw" ${data}><span>${name}</span><span class="val">${value}</span></button>` : `<div class="rw"><span>${name}</span><span class="val">${value}</span></div>`;
 const pr = (name: string, value: string): string => `<div class="pr"><span>${name}</span><span class="val">${value}</span></div>`;
+const buildName = (build: number): string => `26A${String(build).padStart(3, "0")}`;
+const DOWNLOAD = (): string => `<button class="bt main" data-download>${t("打開下載頁", "打开下载页")}</button>`;
 const PAW = (color: string): string =>
   `<svg width="24" height="24" viewBox="0 0 12 12" shape-rendering="crispEdges"><path fill="${color}" d="M2 1h2v2H2zM8 1h2v2H8zM0 4h2v2H0zM10 4h2v2h-2zM4 4h4v1H4zM3 5h6v1H3zM2 6h8v3H2zM3 9h2v1H3zM7 9h2v1H7z"/></svg>`;
 
@@ -209,7 +211,9 @@ export class House {
       this.refresh();
       this.arrive();
       this.arrived();
+      this.news();
       void this.load();
+      void this.checkUpdates(false);
     } else if (to !== this.at) this.go(to);
   }
 
@@ -469,7 +473,7 @@ export class House {
     });
     field.addEventListener("compositionend", () => (this.moment.happy = performance.now()));
     screen.append(field);
-    const drawers = [control("mix"), control("pets", t("桌面上的小貓", "桌面上的小猫")), control("festival"), rw(t("全部設定", "全部设置"), more, `data-to="${SETTINGS}"`)];
+    const drawers = [control("mix"), control("pets", t("桌面上的小貓", "桌面上的小猫")), control("festival"), rw(t("全部設定", "全部设置"), (store.updates.newer && store.companion.updatesOn ? `<b class="flag">${t("有新版本", "有新版本")}</b>` : "") + more, `data-to="${SETTINGS}"`)];
     const typedToday = s.dailyDay === today() ? s.dailyCharacters : 0;
     return [
       screen,
@@ -780,7 +784,7 @@ export class House {
     const walls: [string, string, string][] = [
       ["look", t("候選窗", "候选窗"), `<div class="live" data-live></div><div class="segs">${control("count")}${control("way2")}${control("size")}</div>`],
       ["input", t("輸入", "输入"), control("way", t("方式", "方式")) + control("script") + control("mix")],
-      ["about", t("關於", "关于"), pr(t("版本", "版本"), px(esc(store.info.version))) + rw(t("第一次的介紹", "第一次的介绍"), more, 'data-page="setup"')],
+      ["about", t("版本和更新", "版本和更新"), pr(t("版本", "版本"), px(buildName(store.updates.build))) + (store.updates.newer ? rw(t("有新版本", "有新版本"), px(buildName(store.updates.newer.build)) + more, 'data-panel="about"') : rw(t("第一次的介紹", "第一次的介绍"), more, 'data-page="setup"'))],
       ["fest", t("節日", "节日"), pr(f ? nameOf(f.skin) : t("現在", "现在"), f ? `${t("到", "到")} ${onDay(f.until)}` : t("沒有", "没有")) + control("festival", t("自動換裝", "自动换装"))],
       ["cats", t("小貓", "小猫"), control("pets") + control("walk")],
       ["privacy", t("隱私", "隐私"), pr(t("打過的字", "打过的字"), t("不記錄", "不记录")) + pr(t("時間花在哪裡", "时间花在哪里"), s.activityStats ? (s.activityPaused ? t("暫停", "暂停") : t("記錄中", "记录中")) : t("關", "关"))],
@@ -957,9 +961,49 @@ export class House {
             go(t("帳本和清除紀錄", "账本和清除记录"), "privacy?at=privacy"),
           )
         );
+      case "news": {
+        const { newer, this: here } = store.updates;
+        const notes = newer?.notes ?? here!;
+        return `${title(newer ? buildName(newer.build) : t("更新了什麼", "更新了什么"))}<ul>${t(notes.hant.map(esc).join("\n"), notes.hans.map(esc).join("\n")).split("\n").map((line) => `<li>${line}</li>`).join("")}</ul><div class="acts" style="margin-top:18px">${newer ? DOWNLOAD() : ""}<button class="bt${newer ? "" : " main"}" data-shut>${t("知道了", "知道了")}</button></div>`;
+      }
       default:
-        return title(t("關於", "关于")) + rows(pr(t("版本", "版本"), px(esc(store.info.version))), go("Steam", "privacy?at=steam"), go(t("第一次的介紹", "第一次的介绍"), "setup"), rw(t("離開喵撲", "退出喵扑"), "", "data-quit"));
+        return title(t("版本和更新", "版本和更新")) + rows(pr(t("版本", "版本"), px(buildName(store.updates.build))), ...this.inUpdates(), go("Steam", "privacy?at=steam"), go(t("第一次的介紹", "第一次的介绍"), "setup"), rw(t("離開喵撲", "退出喵扑"), "", "data-quit"));
     }
+  }
+
+  private inUpdates(): string[] {
+    const { checks, newer, this: here, checkedMs, failed } = store.updates;
+    if (!checks) return [pr(t("檢查更新", "检查更新"), t("這一版不會自動檢查更新", "这一版不会自动检查更新"))];
+    const on = store.companion.updatesOn;
+    const when = new Date(checkedMs);
+    const clock = `${when.getMonth() + 1}/${when.getDate()} ${when.getHours()}:${String(when.getMinutes()).padStart(2, "0")}`;
+    return [
+      newer ? pr(`${t("有新版本", "有新版本")}　${px(buildName(newer.build))}`, DOWNLOAD()) : "",
+      newer || here ? rw(t("更新了什麼", "更新了什么"), more, 'data-panel="news"') : "",
+      pr(t("上次檢查", "上次检查"), `${failed ? t("沒有連上", "没有连上") : checkedMs ? px(clock) : t("還沒有", "还没有")}<button class="bt" style="margin-left:12px" data-check>${t("現在檢查", "现在检查")}</button>`),
+      `<button class="rw" data-remind role="switch" aria-checked="${on}"><span>${t("有新版本時提醒", "有新版本时提醒")}</span><span class="val">${knob(on)}</span></button>`,
+    ];
+  }
+
+  /** Asks whether there is a newer 喵撲: by itself after the rooms are up, or at once when the person asks. */
+  private async checkUpdates(atOnce: boolean): Promise<void> {
+    store.updates = await api.checkUpdates(atOnce);
+    this.fill(HOME);
+    this.fill(SETTINGS);
+    if (this.panel === "about") this.open("about");
+  }
+
+  private async remind(): Promise<void> {
+    store.companion = await api.updateCompanion({ updatesOn: !store.companion.updatesOn });
+    this.fill(HOME);
+    this.open("about");
+  }
+
+  /** The first open after an update says once what it brought, unless something else is already held up. */
+  private news(): void {
+    if (!store.updates.fresh || this.panel) return;
+    this.open("news");
+    void api.updatesTold();
   }
 
   // ---- 找 ----
@@ -973,10 +1017,10 @@ export class House {
       ["cats", t("小貓", "小猫"), ["pets", "walk"]],
       ["fest", t("節日", "节日"), ["festival"]],
       ["privacy", t("隱私", "隐私"), []],
-      ["about", t("關於", "关于"), []],
+      ["about", t("版本和更新", "版本和更新"), []],
     ];
     const shelf = t("書架", "书架");
-    const about = t("關於", "关于");
+    const about = t("版本和更新", "版本和更新");
     const privacy = t("隱私", "隐私");
     return [
       ...ROOMS.map((r, i) => ({ name: tt(r.name), at: this.key(i + 1), run: () => this.go(i) })),
@@ -1070,6 +1114,9 @@ export class House {
       else if (d.book !== undefined) this.open(`book:${d.book}`);
       else if (d.skin !== undefined) this.reflect(d.skin, false);
       else if (d.quit !== undefined) void api.quitApp();
+      else if (d.download !== undefined) void api.openDownloadPage();
+      else if (d.check !== undefined) void this.checkUpdates(true);
+      else if (d.remind !== undefined) void this.remind();
       else if (d.file !== undefined) {
         const photo = this.photos.photos.find((p) => p.file === d.file);
         if (photo) lightbox(photo);
