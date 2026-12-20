@@ -212,6 +212,7 @@ export function renderJourney(app: HTMLElement, params: URLSearchParams): () => 
     if (g.days.every((d) => d.span === null) && g.days.length === 0) {
       const n = document.createElement("div");
       n.className = "jnote";
+      n.style.left = `${(g.lead[0] + g.lead[1]) * sp}px`;
       n.textContent = t("還沒有打過字的日子。打幾個字，路就長出來了。", "还没有打过字的日子。打几个字，路就长出来了。");
       jview.append(n);
     }
