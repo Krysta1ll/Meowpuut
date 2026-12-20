@@ -12,6 +12,8 @@ enum CandidateTextSize: String, CaseIterable, Identifiable {
     var font: CGFloat { switch self { case .small: 14; case .standard: 16; case .large: 19 } }
     /// 字景's row.
     var row: CGFloat { switch self { case .small: 34; case .standard: 40; case .large: 46 } }
+    /// A skin package's row: 2 pt of its own ground over and under, as on a keyboard.
+    var packRow: CGFloat { row + 4 }
     /// The glass, and the selected capsule on it.
     var glassHeight: CGFloat { switch self { case .small: 36; case .standard: Desk.glass; case .large: 46 } }
     var pill: CGFloat { switch self { case .small: 25; case .standard: 27; case .large: 33 } }
@@ -33,10 +35,31 @@ enum CandidateFace: String, CaseIterable {
     func name(_ t: InterfaceText) -> String { self == .clear ? "清楚" : t("像素", "像素") }
 }
 
-/// Which candidate window is worn (docs/SETTINGS.md `candidateSkin`); anything not known is 字景.
-enum CandidateSkin: String, CaseIterable {
+/// Which candidate window is worn (docs/SETTINGS.md `candidateSkin`).
+enum CandidateSkin: Equatable {
     case glyph, glass, christmas, home
-    static func stored(_ value: String?) -> CandidateSkin { value.flatMap(CandidateSkin.init(rawValue:)) ?? .glyph }
+    /// A skin package, by its id (SkinPack.swift).
+    case pack(String)
+
+    /// 字景 for nothing.
+    static func stored(_ value: String?) -> CandidateSkin {
+        switch value {
+        case nil, "glyph": .glyph
+        case "glass": .glass
+        case "christmas": .christmas
+        case "home": .home
+        case let id?: .pack(id)
+        }
+    }
+    var id: String {
+        switch self {
+        case .glyph: "glyph"
+        case .glass: "glass"
+        case .christmas: "christmas"
+        case .home: "home"
+        case .pack(let id): id
+        }
+    }
     /// Drawn as 字景 is: 「回家」 is its night, with the flight for a picture.
     var glyph: Bool { self == .glyph || self == .home }
 }
@@ -249,6 +272,8 @@ final class CandidatePanelController {
         } else if style.skin == .christmas {
             o.picture = preferences.catGlassSkin && !fullScreen && !style.contrast ? Float(ChristmasArt.seats) : 0
             (o.height, o.pad, o.paw, o.lead, o.trail) = (Float(text.row), 8, 13, 5, 5)
+        } else if style.pack != nil {
+            (o.height, o.pad, o.paw, o.lead, o.trail) = (Float(text.packRow), 9, 13, 9, 9)
         } else {
             let size = preferences.candidateWindowSize
             o.height = Float(size.pill(text) + 8)
@@ -284,6 +309,7 @@ final class CandidatePanelController {
         let height = glass?.size.height ?? layout.size.height
         let useBelow = candidateGoesBelow(height: height, anchor: caret, bounds: bounds, keeping: below)
         below = useBelow
+        view.seats = Preferences.shared.catGlassSkin && !fullScreen
         view.update(layout, style: style, glass: glass, scale: screens[index].scale, above: !useBelow)
         panel.title = InterfaceText.system("喵撲候選", "喵扑候选")
         let size = view.fittingLayoutSize
@@ -366,7 +392,7 @@ enum CandidateMenu {
         ]
         // 「回家」 is always by night.
         if skin != .home { groups.append(("明暗", all("tone", CandidateTone.allCases, p.candidateTone) { $0.name(t) })) }
-        if skin == .christmas { return groups }
+        if skin == .christmas || CandidateStyle.pack(skin) != nil { return groups }
         if skin.glyph { return groups + [(t("字體", "字体"), all("face", CandidateFace.allCases, p.candidateFace) { $0.name(t) })] }
         groups += [
             (t("留白", "留白"), all("window-size", CandidateWindowSize.allCases, p.candidateWindowSize) { $0.name(t) }),

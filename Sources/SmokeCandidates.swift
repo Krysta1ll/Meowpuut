@@ -111,6 +111,13 @@ func runCandidateShots(directory: String) -> Int32 {
         shot("32-christmas-open", .pinyin, "sushi", keys: [0xff54], set: christmas, reset: glyph)
         shot("33-christmas-column", .pinyin, "nihao", set: { christmas(); preferences.candidateDirection = .column }, reset: { glyph(); preferences.candidateDirection = .row })
         shot("34-christmas-few", .pinyin, "ciwei", set: christmas, reset: glyph)
+        if SkinPack.named("soft_gel") != nil {
+            let pack = { preferences.candidateSkin = .pack("soft_gel") }
+            shot("51-pack", .pinyin, "sushi", set: pack, reset: glyph)
+            shot("52-pack-open", .pinyin, "sushi", keys: [0xff54], set: pack, reset: glyph)
+            shot("53-pack-column", .pinyin, "nihao", set: { pack(); preferences.candidateDirection = .column }, reset: { glyph(); preferences.candidateDirection = .row })
+            shot("54-pack-second", .pinyin, "ciwei", keys: [0xff53], set: pack, reset: glyph)
+        }
         // 「回家」 looks the same in both tones; each picture is another stop of the flight.
         for (name, day, hour) in tone == .light ? [("41-home-28", 28, 12), ("42-home-29", 29, 12), ("43-home-30", 30, 12)] : [("44-home-31", 31, 12), ("45-home-eve", 31, 23), ("46-home-new-year", 32, 9)] {
             shot(name, .pinyin, "sushi", keys: day == 30 ? [0xff54] : [], set: {
@@ -122,7 +129,7 @@ func runCandidateShots(directory: String) -> Int32 {
     }
 
     print("每鍵在主執行緒的成本（引擎之外：規則、排版、畫字）：")
-    for skin in [CandidateSkin.glyph, .glass, .christmas, .home] {
+    for skin in [CandidateSkin.glyph, .glass, .christmas, .home, .pack("soft_gel")] {
         preferences.candidateSkin = skin
         let engine = Engine(mode: .pinyin), controller = CandidatePanelController(engine: engine)
         var typing: [Double] = [], moving: [Double] = [], opening: [Double] = []
@@ -137,7 +144,7 @@ func runCandidateShots(directory: String) -> Int32 {
         }
         for (name, samples) in [("打字", typing), ("左右移動", moving), ("展開", opening)] {
             let sorted = samples.sorted()
-            print(String(format: "  \(skin.rawValue) \(name)：中位 %.2f ms、P95 %.2f ms、最大 %.2f ms（\(sorted.count) 次）", sorted[sorted.count / 2], sorted[sorted.count * 95 / 100], sorted.last ?? 0))
+            print(String(format: "  \(skin.id) \(name)：中位 %.2f ms、P95 %.2f ms、最大 %.2f ms（\(sorted.count) 次）", sorted[sorted.count / 2], sorted[sorted.count * 95 / 100], sorted.last ?? 0))
         }
     }
     return 0
@@ -145,8 +152,8 @@ func runCandidateShots(directory: String) -> Int32 {
 
 /// The checks that run with --smoke.
 func runGlyphSmoke(_ h: inout SmokeHarness) {
-    h.check(CandidateSkin.stored(nil) == .glyph && CandidateSkin.stored("glass") == .glass && CandidateSkin.stored("pixel") == .glyph,
-            "候選窗皮膚：沒有或不認得的值是字景，glass 是玻璃")
+    h.check(CandidateSkin.stored(nil) == .glyph && CandidateSkin.stored("glass") == .glass && CandidateSkin.stored("soft_gel") == .pack("soft_gel"),
+            "候選窗皮膚：沒有的值是字景，glass 是玻璃，其他是皮膚包")
     h.check(PixelType.bundled, "俐方體 11 在 App 裡")
     h.check(applyAppearance("count:9") && Preferences.shared.candidateCount == 9 && !applyAppearance("count:8") && applyAppearance("count:7")
             && applyAppearance("direction:column") && applyAppearance("direction:row") && applyAppearance("face:pixel") && applyAppearance("face:clear")

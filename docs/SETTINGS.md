@@ -36,7 +36,7 @@ macOS 版喵撲的輸入法設定存在一個 JSON 檔，供另一個配套 app 
 | `candidatePalette` | 字串 | 色系 | `rose` |
 | `candidateTextSize` | 字串 | 候選字大小 | `standard` |
 | `candidateWindowSize` | 字串 | 玻璃候選窗的留白 | `standard` |
-| `candidateSkin` | 字串 | 候選窗平常穿的皮膚：`glyph`（字景）、`glass`（日常玻璃）、`christmas`（聖誕）、`home`（回家）。其他值當作 `glyph` | `glyph` |
+| `candidateSkin` | 字串 | 候選窗平常穿的皮膚：`glyph`（字景）、`glass`（日常玻璃）、`christmas`（聖誕）、`home`（回家），或皮膚包的 id（例 `soft_gel`）。沒有那個包、或包沒通過檢查時當作 `glyph` | `glyph` |
 | `candidateCount` | 整數 | 收合時顯示幾個候選：5、7、9 | `7` |
 | `candidateDirection` | 字串 | 收合時的方向：`row`（橫式）或 `column`（直式） | `row` |
 | `candidateFace` | 字串 | 字景候選字的字體：`clear`（系統字）或 `pixel`（像素字） | `clear` |
@@ -56,7 +56,7 @@ macOS 版喵撲的輸入法設定存在一個 JSON 檔，供另一個配套 app 
 
 `activityStats` 關閉（預設）時，喵撲貓窩不偵測前景 App、不計時，也不碰 `Activity.bin`（桌面貓本身仍會看系統閒置時間判斷你在不在，不記錄）。開啟後它在同一個資料夾的 `Activity.bin`（鎖檔 `Activity.lock`，固定 12,824 位元組）累計「哪一天 × 哪一類 × 幾分鐘」與時段，不存 App 名稱、bundle id、視窗標題、網址或時間點；寫檔分批（約每 5 分鐘，以及關掉開關、睡眠、結束時），規則同 `PetJournal.bin`（鎖、讀、加上增量、合併、寫暫存檔、改名）。`activityPaused` 開啟或 App 在 `activityHidden` 裡時不計時。清除：喵撲貓窩選單的「清除時間紀錄」（提高紀錄的 epoch，舊副本不會把分鐘數帶回來）。
 
-`candidateSkin` 由配套 app 寫：使用者在衣櫥換上的皮膚（`Companion.json` 的 `skin`）是 `glyph`（字景）時寫 `glyph`，穿其他皮膚時寫 `glass`，節日過後還「留著穿」的寫 `christmas` 或 `home`；配套 app 啟動時也對一次（值相同就不寫、不發通知）。輸入法只讀、從不寫這個鍵，收到設定變更通知後下一次顯示候選窗就換上（正在顯示的窗也會換）。Windows 對應 `HKCU\Software\Meowpuut` 的 DWORD，由同一個配套 app 寫、文字服務在每段新的讀音開始時讀：`CandidateSkin`（0＝玻璃；1＝字景，預設；2＝聖誕；3＝回家）、`CandidateTextSize`（0、1、2＝小、標準、大）、`CandidateCount`（5、7、9）、`CandidateDirection`（1＝直式）、`CandidateFace`（1＝像素字）、`CandidatePicture`、`ModeHint`（0＝關）、`FestivalOutfits`（0＝關）；`FestivalsSkipped` 是 REG_MULTI_SZ。後兩個文字服務的右鍵選單也會寫。字景的候選窗畫法見 `design-preview/pc/FINAL.md` §3；它畫的地方是 App 此刻的地方（旅程距離＝`PetJournal.bin` 的累計字數），深淺由 `candidateTone`（色調）決定（`system` 跟著系統外觀），並跟著系統的「增加對比」「降低透明度」（安全畫法）與「減少動態」（靜止）。
+`candidateSkin` 由配套 app 寫：使用者在衣櫥換上的皮膚（`Companion.json` 的 `skin`）是 `glyph`（字景）時寫 `glyph`，穿日常玻璃時寫 `glass`，節日過後還「留著穿」的寫 `christmas` 或 `home`，皮膚包寫它的 id；配套 app 啟動時也對一次（值相同就不寫、不發通知）。輸入法只讀、從不寫這個鍵，收到設定變更通知後下一次顯示候選窗就換上（正在顯示的窗也會換）。Windows 對應 `HKCU\Software\Meowpuut` 的 DWORD，由同一個配套 app 寫、文字服務在每段新的讀音開始時讀：`CandidateSkin`（0＝玻璃；1＝字景，預設；2＝聖誕；3＝回家；4＝皮膚包，id 在 REG_MULTI_SZ `CandidatePack`）、`CandidateTextSize`（0、1、2＝小、標準、大）、`CandidateCount`（5、7、9）、`CandidateDirection`（1＝直式）、`CandidateFace`（1＝像素字）、`CandidatePicture`、`ModeHint`（0＝關）、`FestivalOutfits`（0＝關）；`FestivalsSkipped` 是 REG_MULTI_SZ。後兩個文字服務的右鍵選單也會寫。皮膚包（`.mpskinb`）放在 macOS 的 `~/Library/Application Support/Meowpuut/Skins` 或 Windows 的 `%LOCALAPPDATA%\Meowpuut\Skins`，檔名 `<id>-<版次>-<SHA-256 前 16 碼>.mpskinb`，每次打開都驗簽，同一款用版次最高的。字景的候選窗畫法見 `design-preview/pc/FINAL.md` §3；它畫的地方是 App 此刻的地方（旅程距離＝`PetJournal.bin` 的累計字數），深淺由 `candidateTone`（色調）決定（`system` 跟著系統外觀），並跟著系統的「增加對比」「降低透明度」（安全畫法）與「減少動態」（靜止）。
 
 ## 配套 app 怎麼寫
 

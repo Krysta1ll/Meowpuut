@@ -8,7 +8,7 @@ struct FestivalDay: Equatable {
     var year: Int
 
     /// What `festivalsSkipped` keeps when the person would rather not wear it this time.
-    var id: String { "\(skin.rawValue)-\(year)" }
+    var id: String { "\(skin.id)-\(year)" }
 
     func name(_ t: InterfaceText) -> String { skin == .christmas ? t("聖誕", "圣诞") : t("回家", "回家") }
 
@@ -27,9 +27,12 @@ struct FestivalDay: Equatable {
 }
 
 extension Preferences {
-    /// The skin the candidate window wears on this day: the festival's, else the person's own.
+    /// The skin the candidate window wears on this day: the festival's, else the person's own, 字景 while its package cannot be read.
     func wornSkin(on date: Date = Date()) -> CandidateSkin {
-        guard festivalOutfits, let festival = FestivalDay.on(date), !festivalsSkipped.contains(festival.id) else { return candidateSkin }
+        guard festivalOutfits, let festival = FestivalDay.on(date), !festivalsSkipped.contains(festival.id) else {
+            if case .pack(let id) = candidateSkin, SkinPack.named(id) == nil { return .glyph }
+            return candidateSkin
+        }
         return festival.skin
     }
 }

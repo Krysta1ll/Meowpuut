@@ -96,7 +96,7 @@ final class Preferences: ObservableObject {
     @Published var candidateWindowSize: CandidateWindowSize = .standard {
         didSet { save(candidateWindowSize.rawValue, "candidateWindowSize") }
     }
-    /// The candidate window's skin (docs/SETTINGS.md `candidateSkin`): 字景, or the glass. The companion app writes it
+    /// The candidate window's skin (docs/SETTINGS.md `candidateSkin`). The companion app writes it
     /// when the worn skin changes in the closet; the input method only reads it (nothing here writes the key).
     @Published var candidateSkin: CandidateSkin = .glyph
     static let candidateCounts = [5, 7, 9]
@@ -199,6 +199,7 @@ final class Preferences: ObservableObject {
         #if os(macOS)
         candidateTextSize = defaults.string(forKey: "candidateTextSize").flatMap(CandidateTextSize.init(rawValue:)) ?? .standard
         candidateWindowSize = defaults.string(forKey: "candidateWindowSize").flatMap(CandidateWindowSize.init(rawValue:)) ?? .standard
+        SkinPack.forget()
         candidateSkin = CandidateSkin.stored(defaults.string(forKey: "candidateSkin"))
         candidateCount = (defaults.object(forKey: "candidateCount") as? Int).flatMap { Self.candidateCounts.contains($0) ? $0 : nil } ?? 7
         candidateDirection = defaults.string(forKey: "candidateDirection").flatMap(CandidateDirection.init(rawValue:)) ?? .row
