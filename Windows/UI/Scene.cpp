@@ -436,10 +436,10 @@ Scene buildScene(const CandidateLayout &L, const CandidateViewModel &model, cons
             b.plate(many ? Plate::Panel : Plate::Row, under, 0, solid({0, 0, 0, 0}));
         }
         if (L.picture) {
-            // Its first line is the rule between the words and the place.
+            // Its last line is the rule between the place and the words.
             const RectF &p = *L.picture;
-            b.roundRect(L.pictureBeside ? RectF{p.x, p.y, 1, p.height} : RectF{p.x, p.y, p.width, 1}, 0, solid(t.separator));
-            b.picture(L.pictureBeside ? RectF{p.x + 1, p.y, p.width - 1, p.height} : RectF{p.x, p.y + 1, p.width, p.height - 1});
+            b.roundRect({p.x, p.bottom() - 1, p.width, 1}, 0, solid(t.separator));
+            b.picture({p.x, p.y, p.width, p.height - 1});
         }
     } else {
         glass(b, L, t);

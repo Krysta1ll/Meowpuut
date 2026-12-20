@@ -20,7 +20,6 @@ struct CandidateFrame {
     ui::CandidateSkin skin = ui::CandidateSkin::Paper;
     ui::CandidateTextSize size = ui::CandidateTextSize::Standard;
     bool vertical = false;
-    bool picture = true;      // what is at the right end of 字景 (its place) and 聖誕 (the cats)
     bool decorations = true;  // the glass's cats
     bool plain = false;       // over a full-screen game
     float workWidth = 1920;   // of the display, in DIPs

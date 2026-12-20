@@ -67,8 +67,7 @@ CandidateViewModel paperSample(bool open = false) {
     auto m = sample(open);
     m.skin = CandidateSkin::Paper;
     m.type = CandidateType::of(true, false, CandidateTextSize::Standard, 1);
-    m.list.picture = RectF{m.list.size.width, 0, 84, m.list.size.height};
-    m.list.size.width += 84;
+    m.scenery = true;
     return m;
 }
 
@@ -171,8 +170,8 @@ void testPaper() {
         const auto model = paperSample(open);
         const auto L = layoutCandidates(model);
         CHECK(L.cats.empty());
-        CHECK(L.ground.width == model.list.size.width && L.ground.height == model.list.size.height);
-        CHECK(L.picture && L.pictureBeside);
+        CHECK(L.ground.width == model.list.size.width && L.ground.height == model.list.size.height + kLand);
+        CHECK(L.picture.has_value());
         if (!L.picture) continue;
         // The picture stays inside the frame and clear of the words.
         CHECK(L.picture->right() <= L.ground.right() - 1 && L.picture->y >= L.ground.y + 1 && L.picture->bottom() <= L.ground.bottom() - 1);
@@ -495,18 +494,16 @@ void testShadowMask() {
     CHECK(px[(20 * 40 + 34) * 4] > 195 && px[(20 * 40 + 4) * 4] == 0);
     CHECK(px[(20 * 40 + 20) * 4] > 60 && px[(20 * 40 + 20) * 4] < 140);
 }
-// 聖誕: the snow runs along the whole edge and the cats stay on the card, clear of the words.
+// 聖誕: the snow runs along the whole edge and the cats sit on it, clear of the words.
 void testWinter() {
     for (bool open : {false, true}) {
         auto model = paperSample(open);
         model.skin = CandidateSkin::Christmas;
-        model.list.size.width += kWinterSeats - model.list.picture->width;
-        model.list.picture->width = kWinterSeats;
         const auto L = layoutCandidates(model);
-        CHECK(!L.picture && L.winter[0] && L.winter[1] && L.ground.y >= kSnowOver);
+        CHECK(!L.picture.has_value() && L.winter[0] && L.winter[1] && L.ground.y >= kSnowOver && L.winter[0]->y >= 0);
         if (!L.winter[0] || !L.winter[1]) continue;
         CHECK(L.winter[1]->right() <= L.ground.right());
-        for (const auto &c : L.list.cells) CHECK(c.frame.right() <= L.winter[0]->x + 5);
+        for (const auto &c : L.list.cells) CHECK(!c.frame.intersects(*L.winter[0]) && !c.frame.intersects(*L.winter[1]));
         const auto scene = buildScene(L, model, makePaperTheme(Appearance::Light, true, false));
         CHECK(count(scene, DrawCommand::Kind::Picture) == 0 && count(scene, DrawCommand::Kind::Image) == 5);
         // High contrast keeps the words and drops the snow.

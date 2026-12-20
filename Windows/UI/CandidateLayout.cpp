@@ -144,7 +144,7 @@ ListLayout moved(ListLayout list, float dx, float dy) {
         cell.pawX += dx;
     }
     for (ListTab &tab : list.tabs) tab.frame = moved(tab.frame, dx, dy);
-    for (auto *r : {&list.arrow, &list.picture, &list.track})
+    for (auto *r : {&list.arrow, &list.track})
         if (*r) **r = moved(**r, dx, dy);
     list.thumb = moved(list.thumb, dx, dy);
     list.totalRight += dx;
@@ -234,24 +234,18 @@ CandidateLayout layoutCandidates(const CandidateViewModel &model) {
     L.skin = model.skin;
     if (model.skin != CandidateSkin::Glass) {
         const bool christmas = model.skin == CandidateSkin::Christmas;
-        const GroundMargin m = christmas ? kSnowMargin : model.skin == CandidateSkin::Pack ? kPackMargin : kPaperMargin;
-        L.ground = {m.left, m.top, list.size.width, list.size.height};
-        L.list = moved(list, L.ground.x, L.ground.y);
+        const GroundMargin m = model.skin == CandidateSkin::Pack || (christmas && model.scenery) ? kPackMargin : christmas ? kSnowMargin : kPaperMargin;
+        const float over = model.scenery && glyph(model.skin) ? kLand : 0;
+        L.ground = {m.left, m.top, list.size.width, over + list.size.height};
+        L.list = moved(list, L.ground.x, L.ground.y + over);
         L.content = L.ground;
         L.size = {L.ground.right() + m.right, L.ground.bottom() + m.bottom};
-        if (L.list.picture && christmas) {
-            // Beside a row they sit on its lower edge; beside the panel, by the tabs; below a column, in the middle.
-            const RectF &box = *L.list.picture;
-            const bool beside = list.picture->y == 0;
-            const float x = beside ? box.x : box.midX() - kWinterSeats / 2, y = box.y + (beside && !list.open ? box.height - 34 : 6);
+        if (over > 0) L.picture = RectF{L.ground.x + 1, L.ground.y + 1, L.ground.width - 2, over - 1};
+        if (christmas && model.scenery) {
+            // On the edge, their feet in the snow; on a narrow card in the middle.
+            const float x = std::max(L.ground.midX() - kWinterSeats / 2, L.ground.right() - kWinterInset - kWinterSeats), y = L.ground.y + 3 - kWinterCat;
             L.winter[0] = {x - 5, y, kWinterCat, kWinterCat};
             L.winter[1] = {x + 23, y, kWinterCat, kWinterCat};
-        } else if (L.list.picture) {
-            // The paper's own edge is the window's frame; the rule between it and the words is the picture's first line.
-            const RectF box = *L.list.picture;
-            L.pictureBeside = list.picture->y == 0;
-            L.picture = L.pictureBeside ? RectF{box.x, box.y + 1, box.width - 1, box.height - 2}
-                                        : RectF{box.x + 1, box.y, box.width - 2, box.height - 1};
         }
     } else {
         const GroundMargin m = kGlassMargin;

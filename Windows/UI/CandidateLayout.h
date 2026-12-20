@@ -67,7 +67,7 @@ struct ListLayout {
     std::vector<ListTab> tabs;
     std::size_t total = 0;
     float totalRight = 0;
-    std::optional<RectF> arrow, picture, track;
+    std::optional<RectF> arrow, track;
     RectF thumb;
     const ListCell *selected() const;
 };
@@ -85,8 +85,8 @@ struct CatReaction {
 // head, 莫莫 tilts hers.
 CatReaction catReaction(Cat cat, float t);
 
-// 字景, paper in an ink frame with the place the journey has reached; the glass with the cats on its edge; 聖誕, a plain
-// card with snow on its edge and the cats in their winter things; 「回家」, 字景 by night with the New Year flight; a skin
+// 字景, paper in an ink frame with a strip of the place the journey has reached over the words; the glass with the cats on its edge; 聖誕, a plain
+// card with snow on its edge and the cats in their winter things on the snow; 「回家」, 字景 by night with the New Year flight; a skin
 // package, a card with the pictures it brings (SkinPack.h).
 // The numbers are the setting's (docs/SETTINGS.md).
 enum class CandidateSkin { Glass = 0, Paper = 1, Christmas = 2, Home = 3, Pack = 4 };
@@ -109,6 +109,7 @@ struct CandidateViewModel {
     CandidateSkin skin = CandidateSkin::Paper;
     bool simplified = false;              // the tabs' names
     GlassShape shape = GlassShape::Capsule;
+    bool scenery = false;                 // 字景's strip over the words, or 聖誕's cats on the card's edge
     bool decorations = true;              // the glass's cats; false in high contrast and over a full-screen game
     // The cats on the glass: bit 0 米米莫, bit 1 莫莫 (MP_PETS_MIMIMO, MP_PETS_MOMO).
     // While 米米莫 walks on your window's top edge (the desk's 乙 seat, FINAL.md
@@ -124,9 +125,11 @@ struct CandidateViewModel {
 // Clear space round the ground, for its shadows; 字景's, 聖誕's, a package's (its cats stand over it) and the glass's.
 struct GroundMargin { float left, top, right, bottom; };
 constexpr GroundMargin kPaperMargin{16, 8, 16, 20}, kSnowMargin{16, 10, 16, 20}, kPackMargin{16, 36, 16, 20}, kGlassMargin{14, 4, 14, 18};
-// 聖誕: the room its cats take at the end of the row, a cat, the card's corners, and the snow, which stands
-// kSnowOver above the card.
-constexpr float kWinterSeats = 65, kWinterCat = 39, kCardCorner = 13, kSnowOver = 8, kSnowHeight = 17, kSnowEnd = 39;
+// 字景's strip, the rule under it included, and the steps its picture grows in: from key to key the place stays.
+constexpr float kLand = 52, kLandStep = 40;
+// 聖誕: the room its cats take, how far their end is from the card's (there the snow under them is level), a cat, the
+// card's corners, and the snow, which stands kSnowOver above the card.
+constexpr float kWinterSeats = 65, kWinterInset = 40, kWinterCat = 39, kCardCorner = 13, kSnowOver = 8, kSnowHeight = 17, kSnowEnd = 39;
 // The glass: room over it for the cats, its height at each text size, above
 // and below the words of the open panel, and the panel's corners.
 constexpr float kCatRoom = 32, kPanelInset = 5, kPanelCorner = 18;
@@ -163,8 +166,7 @@ struct CandidateLayout {
     RectF content;                 // the ground and the room kept for the cats: what must stay on screen
     RectF ground;                  // the paper, or the glass's rectangle
     ListLayout list;               // in window DIPs
-    std::optional<RectF> picture;  // the picture inside the frame, its rule included
-    bool pictureBeside = true;     // beside the words (the rule is its left edge), or under a column (its top edge)
+    std::optional<RectF> picture;  // the strip over the words, inside the frame; its last line is the rule
     std::optional<RectF> winter[2]; // 聖誕's cats, indexed by Cat
     float anchorX = 0;             // lines up with the caret: the first candidate's left edge
     // The glass only

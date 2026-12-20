@@ -1,10 +1,9 @@
 #pragma once
-// 「回家」's picture at the end of the candidate window: Core's New Year flight (mp_voyage_*) at one pixel a point, with the
+// 「回家」's picture over the words of the candidate window: Core's New Year flight (mp_voyage_*) at one pixel a point, with the
 // whole sky in view and the cats looking over the lower edge. The place depends on the clock alone.
 //
 // Core's own shader (meowpuut-voyage, shader/body.glsl) is compiled as C++ and run over the picture's few thousand cells:
-// no graphics device is opened inside someone else's program for it. The tall picture beside the open panel can take tens
-// of milliseconds, so a picture is drawn a little at a time between the messages of the window's thread.
+// no graphics device is opened inside someone else's program for it. A picture can take tens of milliseconds, so it is drawn a little at a time between the messages of the window's thread.
 #include "../CandidateList.h"
 
 #include <cstdint>

@@ -531,6 +531,8 @@ struct CandidateWindow::Impl {
     CandidateList::Act act = CandidateList::Act::Rest;
     ULONGLONG actAt = 0, typedAt = 0;
     bool pictureRunning = false;
+    float walked = 0;           // points the cats have walked, while keys came in
+    ULONGLONG walkedAt = 0;
     std::vector<std::uint32_t> picturePixels; // pictureW x pictureH, one per k device pixels
     int pictureW = 0, pictureH = 0;
     std::unique_ptr<Voyage> flight;           // 「回家」 only, while the window is up
@@ -1220,7 +1222,6 @@ struct CandidateWindow::Impl {
             frame.skin = options.skin;
             frame.size = options.textSize;
             frame.vertical = options.vertical;
-            frame.picture = options.picture && !highContrast;
             frame.decorations = decorations;
             frame.plain = compact;
             frame.workWidth = static_cast<float>(work.right - work.left) / scale;
@@ -1232,6 +1233,7 @@ struct CandidateWindow::Impl {
             stale = false;
             model.size = options.textSize;
             model.skin = options.skin;
+            model.scenery = options.picture && !highContrast && !compact;
             model.simplified = list->simplified();
             model.decorations = decorations; // none in the plain row, so nothing to pet or animate
             model.motion = {};
@@ -1276,18 +1278,24 @@ struct CandidateWindow::Impl {
     // Whole device pixels a point, so its pixels stay square.
     int pictureScale() const { return std::max(1, static_cast<int>(std::lround(scale))); }
 
-    // Inside the paper's frame, without the rule at its start.
+    // Inside the paper's frame, without the rule at its foot.
     Box pictureBox() const {
         RectF r = *layout.picture;
-        if (layout.pictureBeside) { r.x += 1; r.width -= 1; } else { r.y += 1; r.height -= 1; }
+        r.height -= 1;
         const auto px = [this](float v) { return static_cast<int>(std::lround(v * scale)); };
         return {px(r.x), px(r.y), px(r.right()), px(r.bottom())};
     }
 
+    // Its pixels: the width in whole steps, so that it is not another place at every key. Both ends are behind the frame.
+    SIZE pictureSize(const Box &box) const {
+        const int k = pictureScale(), step = static_cast<int>(kLandStep);
+        return {((box.x1 - box.x0 + k - 1) / k + step - 1) / step * step, (box.y1 - box.y0 + k - 1) / k};
+    }
+
     void renderPicture() {
         if (!layout.picture) return;
-        const Box box = pictureBox();
-        const int k = pictureScale(), w = (box.x1 - box.x0 + k - 1) / k, h = (box.y1 - box.y0 + k - 1) / k;
+        const SIZE size = pictureSize(pictureBox());
+        const int w = size.cx, h = size.cy;
         if (w <= 0 || h <= 0) return;
         if (options.skin == CandidateSkin::Home) return renderFlight(w, h);
         flight.reset();
@@ -1297,6 +1305,8 @@ struct CandidateWindow::Impl {
         const ULONGLONG now = GetTickCount64();
         if (now - actAt > (act == CandidateList::Act::Key ? 450u : 700u)) act = CandidateList::Act::Rest;
         const bool still = !animationsOn();
+        if (act == CandidateList::Act::Key && !still) walked += static_cast<float>(std::min<ULONGLONG>(now - walkedAt, 100)) * 0.024f;
+        walkedAt = now;
         SYSTEMTIME clock{};
         GetLocalTime(&clock);
         MPCandPicture scene{};
@@ -1306,6 +1316,7 @@ struct CandidateWindow::Impl {
         scene.time = still ? 0.0f : static_cast<float>(now % 3600000) / 1000.0f;
         scene.act = still ? 0u : static_cast<std::uint32_t>(act);
         scene.age = static_cast<float>(now - actAt) / 1000.0f;
+        scene.walked = walked;
         mp_cand_picture(&scene, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), picturePixels.data());
     }
 
@@ -1350,7 +1361,7 @@ struct CandidateWindow::Impl {
         if (!layout.picture || !dibBits || picturePixels.empty()) return;
         GdiFlush();
         const Box box = pictureBox();
-        const int k = pictureScale();
+        const int k = pictureScale(), aside = (pictureW - (box.x1 - box.x0 + k - 1) / k) / 2;
         const float l = layout.ground.x + 1, t = layout.ground.y + 1, r = layout.ground.right() - 1, b = layout.ground.bottom() - 1;
         const float hidden = model.motion.change == ListChange::Open
             ? std::max(0.0f, layout.ground.height - model.motion.height) * (1 - model.motion.t) : 0;
@@ -1365,7 +1376,7 @@ struct CandidateWindow::Impl {
             for (int x = std::max(0, box.x0); x < std::min(box.x1, static_cast<int>(pixels.cx)); ++x) {
                 const float cx = (static_cast<float>(x) + 0.5f) / scale;
                 if (cx < l + cut || cx > r - cut) continue;
-                const int column = std::min((x - box.x0) / k, pictureW - 1);
+                const int column = std::clamp((x - box.x0) / k + aside, 0, pictureW - 1);
                 bits[static_cast<std::size_t>(y) * dibW + static_cast<std::size_t>(x)] =
                     picturePixels[static_cast<std::size_t>(row) * static_cast<std::size_t>(pictureW) + static_cast<std::size_t>(column)] | 0xFF000000u;
             }
@@ -1375,9 +1386,8 @@ struct CandidateWindow::Impl {
     // The frame goes out with the last picture; the next tick brings it up to the key.
     void placePicture() {
         if (!layout.picture) return;
-        const Box box = pictureBox();
-        const int k = pictureScale();
-        if (picturePixels.empty() || (options.skin == CandidateSkin::Home && !flight) || pictureW != (box.x1 - box.x0 + k - 1) / k || pictureH != (box.y1 - box.y0 + k - 1) / k) renderPicture();
+        const SIZE size = pictureSize(pictureBox());
+        if (picturePixels.empty() || (options.skin == CandidateSkin::Home && !flight) || pictureW != size.cx || pictureH != size.cy) renderPicture();
         drawPicture();
         if (!pictureRunning && animationsOn() && GetTickCount64() - typedAt < kPictureRun)
             pictureRunning = SetTimer(hwnd, kPicture, kPictureMs, nullptr) != 0;

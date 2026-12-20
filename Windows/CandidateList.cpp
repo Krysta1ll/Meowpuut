@@ -35,13 +35,11 @@ MPCandOptions candidateOptions(const CandidateFrame &f) {
     o.bar = 28;
     if (f.skin != ui::CandidateSkin::Glass) {
         const bool christmas = f.skin == ui::CandidateSkin::Christmas;
-        o.picture = !f.picture || f.plain ? 0.0f : christmas ? ui::kWinterSeats : 84.0f;
         o.height = pick(34, 40, 46);
         o.pad = 8;
         o.lead = 5;
         o.trail = f.plain || christmas ? 5.0f : 2.0f;
         if (f.skin == ui::CandidateSkin::Pack) {
-            o.picture = 0;
             o.height = ui::packRow(f.size);
             o.pad = o.lead = o.trail = 9;
         }
@@ -211,7 +209,6 @@ ui::ListLayout CandidateList::layout() {
     out.total = raw.total;
     out.totalRight = raw.total_right;
     out.arrow = some(raw.arrow);
-    out.picture = some(raw.picture);
     out.track = some(raw.track);
     out.thumb = rect(raw.thumb);
     out.cells.reserve(raw.cells);

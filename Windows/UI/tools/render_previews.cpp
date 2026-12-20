@@ -136,8 +136,8 @@ SvgAssets::Laid plateOf(SkinPack &pack, const DrawCommand &c, const MPCandSkinLo
 // A place 字景 has reached, as the window lays it in: one pixel of the core's picture to a point.
 std::string pictureUri(const CandidateLayout &L, bool dark, std::uint32_t place, float hour, const MPVoyageMoment &moment) {
     if (!L.picture) return {};
-    const auto w = static_cast<std::uint32_t>(std::lround(L.picture->width - (L.pictureBeside ? 1 : 0)));
-    const auto h = static_cast<std::uint32_t>(std::lround(L.picture->height - (L.pictureBeside ? 0 : 1)));
+    const auto w = static_cast<std::uint32_t>(std::lround(L.picture->width));
+    const auto h = static_cast<std::uint32_t>(std::lround(L.picture->height - 1));
     MPCandPicture scene{};
     scene.place = place;
     scene.dark = dark ? 1 : 0;
@@ -286,7 +286,6 @@ int main(int argc, char **argv) {
     for (bool open : {false, true}) {
         Scenario contrast{open ? "high-contrast-open" : "high-contrast", kSushi, Appearance::Dark};
         contrast.highContrast = true;
-        contrast.frame.picture = false;
         contrast.open = open;
         scenarios.push_back(contrast);
     }
@@ -370,6 +369,7 @@ int main(int argc, char **argv) {
         for (int i = 0; i < s.down; ++i) list.key(0xff54, false);
         model.list = list.layout();
         model.size = s.frame.size;
+        model.scenery = !s.highContrast && !s.frame.plain;
         model.shape = s.shape;
         model.decorations = s.frame.skin == CandidateSkin::Glass && !s.highContrast;
         model.hovered = s.hovered;
