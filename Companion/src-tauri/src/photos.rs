@@ -188,17 +188,23 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// A GET of at most `cap` bytes; `None` for anything but a plain 200.
 pub(crate) fn get(url: &str, accept: Option<&str>, cap: u64) -> Option<Vec<u8>> {
+    find(url, accept, cap).ok().flatten()
+}
+
+/// As [`get`], but a 404 is an answer: `Ok(None)`, nothing is there.
+pub(crate) fn find(url: &str, accept: Option<&str>, cap: u64) -> Result<Option<Vec<u8>>, &'static str> {
     let mut request = agent().get(url);
     if let Some(accept) = accept {
         request = request.set("Accept", accept);
     }
-    let response = request.call().ok()?;
-    if response.status() != 200 {
-        return None;
-    }
+    let response = match request.call() {
+        Ok(response) if response.status() == 200 => response,
+        Err(ureq::Error::Status(404, _)) => return Ok(None),
+        _ => return Err("no connection"),
+    };
     let mut bytes = Vec::new();
-    response.into_reader().take(cap + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 <= cap).then_some(bytes)
+    response.into_reader().take(cap + 1).read_to_end(&mut bytes).map_err(|_| "no connection")?;
+    if bytes.len() as u64 > cap { Err("too large") } else { Ok(Some(bytes)) }
 }
 
 impl Photos {

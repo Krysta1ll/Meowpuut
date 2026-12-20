@@ -201,6 +201,16 @@ fn open(bytes: &[u8], signature: &[u8], key: &[u8; 32], now_ms: i64, last_serial
     Ok(list)
 }
 
+/// The list and its signature; `Ok(None)`: no list is published.
+type Fetched = Result<Option<(Vec<u8>, Vec<u8>)>, &'static str>;
+
+/// `find` gives `Ok(None)` for a 404. Only the list's own means none is published; a list without its signature is a failure.
+fn fetch(find: impl Fn(&str, u64) -> Result<Option<Vec<u8>>, &'static str>) -> Fetched {
+    let Some(list) = find(LIST_URL, MAX_BYTES)? else { return Ok(None) };
+    let signature = find(&format!("{LIST_URL}.sig"), 64)?.ok_or("no signature")?;
+    Ok(Some((list, signature)))
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct State {
@@ -317,12 +327,11 @@ impl Updates {
         if KEY.is_none() || (!at_once && (checked..checked + EVERY_MS).contains(&now_ms)) {
             return Ok(());
         }
-        let got = photos::get(LIST_URL, None, MAX_BYTES).zip(photos::get(&format!("{LIST_URL}.sig"), None, 64));
-        self.take(got, now_ms)
+        self.take(fetch(|url, cap| photos::find(url, None, cap)), now_ms)
     }
 
     /// Keeps a list that holds; anything else leaves the last one in place.
-    fn take(&self, got: Option<(Vec<u8>, Vec<u8>)>, now_ms: i64) -> io::Result<()> {
+    fn take(&self, got: Fetched, now_ms: i64) -> io::Result<()> {
         let mut state = self.state();
         state.checked_ms = now_ms;
         if state.draw.is_none() {
@@ -331,8 +340,10 @@ impl Updates {
             state.draw = Some((u16::from_le_bytes(byte) % 100) as u8);
         }
         std::fs::create_dir_all(&self.dir)?;
+        let none_published = matches!(got, Ok(None));
+        let got = got.ok().flatten();
         let list = got.as_ref().zip(KEY).and_then(|((bytes, signature), key)| open(bytes, signature, &key, now_ms, state.serial).ok());
-        state.failed = list.is_none();
+        state.failed = list.is_none() && !none_published;
         if let Some((list, (bytes, signature))) = list.zip(got) {
             state.serial = list.serial;
             files::replace(&self.file("list.json"), &bytes)?;
@@ -436,22 +447,46 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (windows, mac) = (Updates::new(tmp.path(), true), Updates::new(tmp.path(), false));
         let now = time("2026-12-20T00:00:00Z").unwrap();
-        windows.take(Some(signed("bad-signature")), now).unwrap();
+        windows.take(Ok(Some(signed("bad-signature"))), now).unwrap();
         assert_eq!(windows.off_rules(), None, "nothing to hand on before the first list that holds");
         // At once, whatever the rollout; what this platform does not know is passed over.
-        windows.take(Some(signed("off")), now).unwrap();
+        windows.take(Ok(Some(signed("off"))), now).unwrap();
         let rules = ["home-scene:4:5", "skin/soft_gel@1:0:4294967295"].map(str::to_owned).to_vec();
         assert_eq!(windows.off_rules(), Some(rules.clone()));
         assert_eq!((windows.off_of(5).len(), windows.off_of(6).len()), (2, 1));
         assert_eq!((mac.off_of(37), mac.off_of(38)), (vec!["signed-skins".to_owned(), "home-scene".to_owned()], vec!["home-scene".to_owned()]));
         // No network, a wrong signature, a wrong type and an expired list all leave it as it is.
-        for got in [None, Some(signed("wrong-key")), Some(signed("off-text"))] {
+        for got in [Err("no connection"), Ok(Some(signed("wrong-key"))), Ok(Some(signed("off-text")))] {
             windows.take(got, time("2027-03-01T00:00:00Z").unwrap()).unwrap();
             assert_eq!(windows.off_rules(), Some(rules.clone()));
         }
         // A newer list without them has them back.
-        windows.take(Some(signed("off-none")), now).unwrap();
+        windows.take(Ok(Some(signed("off-none"))), now).unwrap();
         assert_eq!(windows.off_rules(), Some(vec![]));
+    }
+
+    #[test]
+    fn no_list_published_is_not_a_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let updates = Updates::new(tmp.path(), true);
+        let now = time("2026-12-20T00:00:00Z").unwrap();
+        updates.take(Ok(Some(signed("off"))), now).unwrap();
+        let rules = updates.off_rules();
+        let list = || Ok(Some(signed("off").0));
+        let sig = |url: &str| url.ends_with(".sig");
+        // What the server says, and whether the check failed.
+        let answers: [(Fetched, bool); 4] = [
+            (fetch(|_, _| Err("no connection")), true),
+            (fetch(|_, _| Ok(None)), false),
+            (fetch(|url, _| if sig(url) { Ok(None) } else { list() }), true),
+            (fetch(|url, _| if sig(url) { Err("no connection") } else { list() }), true),
+        ];
+        for (at, (got, failed)) in (now + 1..).zip(answers) {
+            updates.take(got, at).unwrap();
+            let view = updates.view_of(4, now);
+            assert_eq!((view.failed, view.checked_ms), (failed, at));
+            assert_eq!(updates.off_rules(), rules, "the last list and its switches stay");
+        }
     }
 
     #[test]
@@ -459,10 +494,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let updates = Updates::new(tmp.path(), true);
         let now = time("2026-12-20T00:00:00Z").unwrap();
-        updates.take(Some(signed("desktop")), now).unwrap();
+        updates.take(Ok(Some(signed("desktop"))), now).unwrap();
         let newer = |build| updates.view_of(build, now).newer.map(|r| r.build);
         assert_eq!((newer(4), newer(5), newer(6)), (Some(5), None, None));
-        updates.take(Some(signed("bad-signature")), now + 1).unwrap();
+        updates.take(Ok(Some(signed("bad-signature"))), now + 1).unwrap();
         assert_eq!(newer(4), Some(5));
         assert!(updates.view_of(4, now).failed);
         assert_eq!(updates.view_of(4, time("2027-02-01T00:00:00Z").unwrap()).newer, None, "expired");
