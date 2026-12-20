@@ -20,8 +20,8 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 ARCH="${1:?usage: build-windows-desk.sh x64|arm64 [output directory]}"
 OUT="${2:-.build/windows-desk/$ARCH}"
-VERSION="門廊 · 26A004"
-VERSION_NUMBERS=0,9,0,4
+VERSION="門廊 · 26A005"
+VERSION_NUMBERS=0,9,0,5
 if [ -n "${MINGW_BIN:-}" ]; then export PATH="$MINGW_BIN:$PATH"; fi
 
 case "$ARCH" in

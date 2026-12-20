@@ -1,5 +1,5 @@
 // Icon, manifest and version of MeowpuutDesk.exe (喵撲貓窩). The build passes
-// MEOWPUUT_VERSION ("門廊 · 26A004") and MEOWPUUT_VERSION_NUMBERS (0,9,0,4)
+// MEOWPUUT_VERSION ("門廊 · 26A005") and MEOWPUUT_VERSION_NUMBERS (0,9,0,5)
 // and puts Meowpuut.ico, made from assets/brand/AppIcon.png, on the include path.
 // The manifest: Per-Monitor V2 DPI awareness, asInvoker.
 #pragma code_page(65001)

@@ -36,7 +36,7 @@ depot 的根目錄就是 `package-windows.sh` 輸出的 `.build/windows-package/
 ## 還必須由你做的事
 
 - **Authenticode 簽章**：兩個（或三個）DLL 和 `Install.ps1` 都要簽。Windows 11 的 Smart App Control 會擋沒簽章的 DLL；腳本沒簽章時執行原則和 SmartScreen 也可能擋。簽章要在 `package-windows.sh` 之後、上傳 depot 之前做，而且簽完雜湊就變了（資料夾名稱跟著變，是預期的）。
-- **`HasRunKey` 的 build 號**：每次發行新 build，把 `installscript.vdf` 裡 `InstalledBuild_26A003` 改成新的 build 號（`package-windows.sh` 的 `BUILD_ID`），否則已經跑過的玩家不會再跑安裝，新版 DLL 不會註冊。
+- **`HasRunKey` 的 build 號**：每次發行新 build，把 `installscript.vdf` 裡 `InstalledBuild_26A005` 改成新的 build 號（`package-windows.sh` 的 `BUILD_ID`），否則已經跑過的玩家不會再跑安裝，新版 DLL 不會註冊。
 - **確認 Valve 接受這種系統修改**（`design-preview/pc/research.md` §3.1 列為未證實），並確認 `installscript.vdf` 裡標「UNCERTAIN」的幾項。
 - **在真的 Windows 上測**：乾淨的 x64 和 Arm64 機器，Steam 實際安裝、更新（舊版 DLL 還被記事本載著）、驗證檔案、解除安裝；32 位元程式（找一個 32 位元的遊戲或工具）能不能打字。本機沒有 PowerShell，`Install.ps1` 只讀過、沒有執行過。
 - **x86 DLL 要用 llvm-mingw 建**：Homebrew 的 i686 GCC 用 SJLJ 例外，連不上 Rust 的 i686 目標（見 `../README.md`）。

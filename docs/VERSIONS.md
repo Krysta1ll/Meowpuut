@@ -6,9 +6,9 @@ Android、macOS 和 Windows 的正式版使用「**名稱 · 構建代碼**」�
 
 | 平台 | 名稱 | 正式版 |
 | --- | --- | --- |
-| Android | 稜鏡 Prism | 26A049 |
-| macOS | 窗臺 Sill | 26A037 |
-| Windows | 門廊 Porch | 26A004 |
+| Android | 稜鏡 Prism | 26A050 |
+| macOS | 窗臺 Sill | 26A038 |
+| Windows | 門廊 Porch | 26A005 |
 | iPhone、iPad | 露珠 Dew | App Store／TestFlight 使用 Apple 的數字版號 |
 
 GitHub 標籤包含平台、名稱和構建代碼，例如 `android-prism-26a026`。安裝檔保留名稱與構建代碼，例如 `Meowpuut-Prism-26A026.apk`。[前往下載](../README.md#下載)

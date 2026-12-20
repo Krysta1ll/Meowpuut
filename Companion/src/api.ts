@@ -580,7 +580,7 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
     case "updates_view":
     case "updates_check": {
       // `?off=home-scene` turns a feature off; `?update=new` has a newer 喵撲, `?update=done` is the first open after one.
-      const [build, how] = [platform === "windows" ? 4 : 37, params.get("update")];
+      const [build, how] = [platform === "windows" ? 5 : 38, params.get("update")];
       const notes = { hant: ["候選窗固定顯示 7 個，展開看全部", "皮膚換成字景"], hans: ["候选窗固定显示 7 个，展开看全部", "皮肤换成字景"] };
       return {
         checks: true, build, checkedMs: Date.now() - 600_000, failed: how === "failed", newer: how === "new" ? { version: `26A${String(build + 1).padStart(3, "0")}`, build: build + 1, notes } : null,
