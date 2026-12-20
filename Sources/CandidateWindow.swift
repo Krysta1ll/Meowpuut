@@ -267,7 +267,8 @@ final class CandidatePanelController {
         o.number_gap = 5
         o.bar = 28
         if style.glyph {
-            o.picture = preferences.candidatePicture && !fullScreen && !style.contrast ? 84 : 0
+            let drawn = style.skin != .home || !preferences.turnedOff.contains("home-scene")
+            o.picture = preferences.candidatePicture && drawn && !fullScreen && !style.contrast ? 84 : 0
             (o.height, o.pad, o.paw, o.lead, o.trail) = (Float(text.row), 8, 13, 5, fullScreen ? 5 : 2)
         } else if style.skin == .christmas {
             o.picture = preferences.catGlassSkin && !fullScreen && !style.contrast ? Float(ChristmasArt.seats) : 0

@@ -31,7 +31,7 @@ final class SkinPack: Equatable {
 
     static func named(_ id: String) -> SkinPack? {
         if let worn, worn.id == id { return worn.pack }
-        let pack = newest(id).flatMap { try? Data(contentsOf: $0) }.flatMap(SkinPack.init(package:))
+        let pack = newest(id, off: Preferences.shared.turnedOff).flatMap { try? Data(contentsOf: $0) }.flatMap(SkinPack.init(package:))
         worn = (id, pack)
         return pack
     }
@@ -39,12 +39,13 @@ final class SkinPack: Equatable {
     /// The settings changed: a package may have come, or a newer one.
     static func forget() { worn = nil }
 
-    /// `<id>-<revision>-<hash>.mpskinb`, the highest revision there is.
-    private static func newest(_ id: String) -> URL? {
-        folders.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+    /// `<id>-<revision>-<hash>.mpskinb`, the highest revision that was not taken back.
+    static func newest(_ id: String, off: Set<String>) -> URL? {
+        off.contains("signed-skins") ? nil : folders.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
             .compactMap { url -> (URL, Int)? in
                 let parts = url.deletingPathExtension().lastPathComponent.split(separator: "-")
-                guard url.pathExtension == "mpskinb", parts.count == 3, parts[0] == id, let revision = Int(parts[1]) else { return nil }
+                guard url.pathExtension == "mpskinb", parts.count == 3, parts[0] == id, let revision = Int(parts[1]),
+                      !off.contains("skin/\(id)@\(revision)") else { return nil }
                 return (url, revision)
             }
             .max { $0.1 < $1.1 }?.0

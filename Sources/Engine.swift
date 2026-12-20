@@ -99,6 +99,15 @@ final class Preferences: ObservableObject {
     /// The candidate window's skin (docs/SETTINGS.md `candidateSkin`). The companion app writes it
     /// when the worn skin changes in the closet; the input method only reads it (nothing here writes the key).
     @Published var candidateSkin: CandidateSkin = .glyph
+    /// The features a signed update list turned off in this build (docs/SETTINGS.md `remoteOff`). Only the companion app writes the key.
+    private(set) var turnedOff: Set<String> = []
+    static func turnedOff(_ rules: [String], build: Int) -> Set<String> {
+        Set(rules.compactMap { rule in
+            let parts = rule.split(separator: ":")
+            guard parts.count == 3, let first = Int(parts[1]), let last = Int(parts[2]), first <= last, (first...last).contains(build) else { return nil }
+            return String(parts[0])
+        })
+    }
     static let candidateCounts = [5, 7, 9]
     /// Candidates in the closed row.
     @Published var candidateCount: Int = 7 { didSet { save(candidateCount, "candidateCount") } }
@@ -199,6 +208,7 @@ final class Preferences: ObservableObject {
         #if os(macOS)
         candidateTextSize = defaults.string(forKey: "candidateTextSize").flatMap(CandidateTextSize.init(rawValue:)) ?? .standard
         candidateWindowSize = defaults.string(forKey: "candidateWindowSize").flatMap(CandidateWindowSize.init(rawValue:)) ?? .standard
+        turnedOff = Self.turnedOff(defaults.stringArray(forKey: "remoteOff") ?? [], build: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as! String)!)
         SkinPack.forget()
         candidateSkin = CandidateSkin.stored(defaults.string(forKey: "candidateSkin"))
         candidateCount = (defaults.object(forKey: "candidateCount") as? Int).flatMap { Self.candidateCounts.contains($0) ? $0 : nil } ?? 7

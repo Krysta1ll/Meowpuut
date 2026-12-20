@@ -154,6 +154,11 @@ func runCandidateShots(directory: String) -> Int32 {
 func runGlyphSmoke(_ h: inout SmokeHarness) {
     h.check(CandidateSkin.stored(nil) == .glyph && CandidateSkin.stored("glass") == .glass && CandidateSkin.stored("soft_gel") == .pack("soft_gel"),
             "候選窗皮膚：沒有的值是字景，glass 是玻璃，其他是皮膚包")
+    let rules = ["signed-skins:0:36", "home-scene:37:37", "skin/soft_gel@1:38:4294967295", "noise"]
+    h.check(Preferences.turnedOff(rules, build: 36) == ["signed-skins"] && Preferences.turnedOff(rules, build: 37) == ["home-scene"]
+            && Preferences.turnedOff(rules, build: 38) == ["skin/soft_gel@1"], "緊急開關只在寫明的版次關掉")
+    h.check(SkinPack.newest("soft_gel", off: ["signed-skins"]) == nil && SkinPack.newest("soft_gel", off: ["skin/soft_gel@1"]) == nil
+            && (SkinPack.newest("soft_gel", off: []) != nil) == (SkinPack.newest("soft_gel", off: ["skin/soft_gel@9"]) != nil), "收回的皮膚包不用，別的版次照用")
     h.check(PixelType.bundled, "俐方體 11 在 App 裡")
     h.check(applyAppearance("count:9") && Preferences.shared.candidateCount == 9 && !applyAppearance("count:8") && applyAppearance("count:7")
             && applyAppearance("direction:column") && applyAppearance("direction:row") && applyAppearance("face:pixel") && applyAppearance("face:clear")
