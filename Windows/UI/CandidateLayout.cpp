@@ -234,7 +234,7 @@ CandidateLayout layoutCandidates(const CandidateViewModel &model) {
     L.skin = model.skin;
     if (model.skin != CandidateSkin::Glass) {
         const bool christmas = model.skin == CandidateSkin::Christmas;
-        const GroundMargin m = christmas ? kSnowMargin : kPaperMargin;
+        const GroundMargin m = christmas ? kSnowMargin : model.skin == CandidateSkin::Pack ? kPackMargin : kPaperMargin;
         L.ground = {m.left, m.top, list.size.width, list.size.height};
         L.list = moved(list, L.ground.x, L.ground.y);
         L.content = L.ground;

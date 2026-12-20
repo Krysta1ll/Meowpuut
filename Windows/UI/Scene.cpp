@@ -73,6 +73,11 @@ public:
     }
     void popFade() { add(DrawCommand::Kind::PopFade); }
     void picture(const RectF &rect) { add(DrawCommand::Kind::Picture).rect = rect; }
+    void plate(Plate plate, const RectF &rect, float radius, Paint paint) {
+        roundRect(rect, radius, std::move(paint));
+        scene.commands.back().kind = DrawCommand::Kind::Plate;
+        scene.commands.back().plate = plate;
+    }
     void popClip() { add(DrawCommand::Kind::PopClip); }
     void line(std::vector<PointF> points, float width, Paint paint) {
         if (points.size() < 2) return;
@@ -307,6 +312,10 @@ void mark(Builder &b, RectF box, CandidateSkin skin, bool pressed, const Theme &
         b.fill(b.outline(steppedOutline(box)), solid(t.accent));
         return;
     }
+    if (skin == CandidateSkin::Pack && !t.highContrast) {
+        b.plate(Plate::Selected, box, box.height / 2, linear({0, box.y}, {0, box.bottom()}, {{0, t.pillTop}, {1, t.pillBottom}}));
+        return;
+    }
     // The label and the hit target keep still while the pill responds to a press.
     if (pressed) box = box.inset(box.width * 0.025f, box.height * 0.025f);
     const bool bead = t.pillShadowOpacity > 0;
@@ -336,7 +345,10 @@ void candidates(Builder &b, const CandidateLayout &L, const CandidateViewModel &
         const bool pressed = model.pressed == cell.item;
         if (cell.selected) {
             const bool moving = model.motion.change == ListChange::Select && !model.motion.mark.empty();
-            mark(b, moving ? between(model.motion.mark, cell.frame, model.motion.t) : cell.frame, L.skin, pressed, t);
+            RectF box = moving ? between(model.motion.mark, cell.frame, model.motion.t) : cell.frame;
+            // A package draws its mark for each size: on its way it has the size it ends with.
+            if (L.skin == CandidateSkin::Pack) box = {box.x, box.y, cell.frame.width, cell.frame.height};
+            mark(b, box, L.skin, pressed, t);
         } else if (pressed || model.hovered == cell.item) {
             b.roundRect(cell.frame, glyph(L.skin) ? 0 : L.skin == CandidateSkin::Christmas ? 8 : cell.frame.height / 2, solid(pressed ? t.pressed : t.hover));
         }
@@ -414,7 +426,15 @@ Scene buildScene(const CandidateLayout &L, const CandidateViewModel &model, cons
         b.pushClipRect({0, m.above ? hidden : 0, L.size.width, L.size.height - hidden});
     }
     if (sheeted) {
-        paper(b, L.ground, t, L.skin == CandidateSkin::Christmas);
+        const bool pack = L.skin == CandidateSkin::Pack;
+        paper(b, L.ground, t, pack || L.skin == CandidateSkin::Christmas);
+        if (pack && !t.highContrast) {
+            const bool many = L.list.open || (L.list.cells.size() > 1 && L.list.cells.back().frame.y != L.list.cells.front().frame.y);
+            float top = L.ground.y;
+            for (const ListTab &tab : L.list.tabs) top = std::max(top, tab.frame.bottom());
+            const RectF under = many ? RectF{L.ground.x + 4, top + 4, L.ground.width - 8, L.ground.bottom() - top - 8} : L.ground;
+            b.plate(many ? Plate::Panel : Plate::Row, under, 0, solid({0, 0, 0, 0}));
+        }
         if (L.picture) {
             // Its first line is the rule between the words and the place.
             const RectF &p = *L.picture;

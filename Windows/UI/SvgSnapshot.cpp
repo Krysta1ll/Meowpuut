@@ -72,6 +72,7 @@ public:
         for (std::size_t i = 0; i < scene_.outlines.size(); ++i)
             defs_ << "<path id=\"o" << i << "\" d=\"" << pathData(scene_.outlines[i].path) << "\"/>\n";
         for (const auto &c : scene_.commands) command(c);
+        lay(assets_.cats);
         std::ostringstream s;
         s << "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\""
           << num(scene_.size.width * scale) << "\" height=\"" << num(scene_.size.height * scale) << "\" viewBox=\"0 0 "
@@ -137,6 +138,12 @@ private:
         return id;
     }
 
+    void lay(const SvgAssets::Laid &laid) {
+        if (laid.href.empty()) return;
+        body_ << "<image href=\"" << laid.href << "\" x=\"" << num(laid.rect.x) << "\" y=\"" << num(laid.rect.y) << "\" width=\""
+              << num(laid.rect.width) << "\" height=\"" << num(laid.rect.height) << "\" preserveAspectRatio=\"none\"/>\n";
+    }
+
     void command(const DrawCommand &c) {
         using Kind = DrawCommand::Kind;
         switch (c.kind) {
@@ -194,6 +201,15 @@ private:
         case Kind::PopFade:
         case Kind::PopClip:
             body_ << "</g>\n";
+            break;
+        case Kind::Plate:
+            if (assets_.plate)
+                if (const auto laid = assets_.plate(c); !laid.href.empty()) {
+                    lay(laid);
+                    break;
+                }
+            body_ << "<rect x=\"" << num(c.rect.x) << "\" y=\"" << num(c.rect.y) << "\" width=\"" << num(c.rect.width)
+                  << "\" height=\"" << num(c.rect.height) << "\" rx=\"" << num(c.radius) << "\" " << paint("fill", c.paint) << "/>\n";
             break;
         case Kind::StrokeLine:
             body_ << "<path d=\"" << polyline(c.points) << "\" fill=\"none\" " << paint("stroke", c.paint)

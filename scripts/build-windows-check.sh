@@ -119,11 +119,12 @@ fi
 
 echo "== SVG snapshots"
 if [ "$(uname)" = Darwin ] && command -v rsvg-convert >/dev/null; then
-  "$CXX" -std=c++17 "${WARN[@]}" -O1 -DMEOWPUUT_GLYPH -I "$UI" "${PORTABLE[@]}" Windows/CandidateList.cpp "$UI/Voyage.cpp" "$UI/tools/render_previews.cpp" \
+  "$CXX" -std=c++17 "${WARN[@]}" -O1 -DMEOWPUUT_GLYPH -I "$UI" "${PORTABLE[@]}" Windows/CandidateList.cpp "$UI/SkinPack.cpp" "$UI/Voyage.cpp" "$UI/tools/render_previews.cpp" \
     target/release/libmeowpuut_app.a -framework CoreText -framework CoreGraphics -framework ImageIO -framework CoreFoundation -o "$OUT/render_previews"
   rm -rf "$OUT/previews"
   mkdir -p "$OUT/previews"
-  "$OUT/render_previews" "$UI/Assets" "$OUT/previews"
+  # A library with the feature skin-test-keys also wears the package of Core's tests.
+  "$OUT/render_previews" "$UI/Assets" "$OUT/previews" Engine/crates/meowpuut-ffi/tests/skin/soft_gel.mpskinb
   for svg in "$OUT"/previews/*.svg; do rsvg-convert "$svg" -o "${svg%.svg}.png"; done
   echo "PNG snapshots in $OUT/previews"
 else
@@ -156,7 +157,7 @@ rm -rf "$MW"
 mkdir -p "$MW/obj"
 DEFS=(-DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DMEOWPUUT_GLYPH=1)
 objects=()
-for src in "${PORTABLE[@]}" "$UI/PixelType.cpp" "$UI/CandidateWindow.cpp" "$UI/Voyage.cpp" Windows/CandidateList.cpp Windows/Session.cpp Windows/Keyboard.cpp Windows/Preview/PreviewApp.cpp; do
+for src in "${PORTABLE[@]}" "$UI/PixelType.cpp" "$UI/CandidateWindow.cpp" "$UI/SkinPack.cpp" "$UI/Voyage.cpp" Windows/CandidateList.cpp Windows/Session.cpp Windows/Keyboard.cpp Windows/PetLedger.cpp Windows/Preview/PreviewApp.cpp; do
   obj="$MW/obj/$(basename "${src%.cpp}").o"
   "$MCXX" -std=c++17 "${WARN[@]}" -O2 "${DEFS[@]}" -I "$UI" -c "$src" -o "$obj"
   objects+=("$obj")

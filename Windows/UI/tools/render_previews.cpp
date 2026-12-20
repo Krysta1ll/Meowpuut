@@ -10,6 +10,7 @@
 #include "../../CandidateList.h"
 #include "CandidateLayout.h"
 #include "Scene.h"
+#include "SkinPack.h"
 #include "SvgSnapshot.h"
 #include "Theme.h"
 #include "Voyage.h"
@@ -99,6 +100,39 @@ std::string dataUri(const std::string &path) {
     return "data:image/png;base64," + base64(bytes);
 }
 
+std::string pngUri(std::vector<std::uint32_t> &pixels, std::uint32_t w, std::uint32_t h, CGImageAlphaInfo alpha) {
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels.data(), w, h, 8, static_cast<std::size_t>(w) * 4, rgb,
+                                                 static_cast<std::uint32_t>(alpha) | static_cast<std::uint32_t>(kCGBitmapByteOrder32Little));
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    CFMutableDataRef data = CFDataCreateMutable(nullptr, 0);
+    CGImageDestinationRef file = CGImageDestinationCreateWithData(data, CFSTR("public.png"), 1, nullptr);
+    CGImageDestinationAddImage(file, image, nullptr);
+    CGImageDestinationFinalize(file);
+    const std::string bytes(reinterpret_cast<const char *>(CFDataGetBytePtr(data)), static_cast<std::size_t>(CFDataGetLength(data)));
+    for (CFTypeRef object : {static_cast<CFTypeRef>(file), static_cast<CFTypeRef>(data), static_cast<CFTypeRef>(image),
+                             static_cast<CFTypeRef>(context), static_cast<CFTypeRef>(rgb)})
+        CFRelease(object);
+    return "data:image/png;base64," + base64(bytes);
+}
+
+// What a package draws for a box, put together from its slices as the window does.
+SvgAssets::Laid plateOf(SkinPack &pack, const DrawCommand &c, const MPCandSkinLook &look) {
+    const PackPicture *p = pack.plate(c.plate, c.rect.width, c.rect.height, look);
+    if (!p) return {};
+    const RectF box = c.rect.inset(-SkinPack::kBleed, -SkinPack::kBleed);
+    const auto w = static_cast<std::uint32_t>(std::lround(box.width * look.scale)), h = static_cast<std::uint32_t>(std::lround(box.height * look.scale));
+    std::vector<std::uint32_t> out(static_cast<std::size_t>(w) * h);
+    for (const PackSlice &s : slices(*p, static_cast<float>(w), static_cast<float>(h)))
+        for (auto y = static_cast<std::uint32_t>(s.to.y); static_cast<float>(y) < std::min(s.to.bottom(), static_cast<float>(h)); ++y)
+            for (auto x = static_cast<std::uint32_t>(s.to.x); static_cast<float>(x) < std::min(s.to.right(), static_cast<float>(w)); ++x) {
+                const auto fx = static_cast<std::size_t>(s.from.x + (static_cast<float>(x) - s.to.x) * s.from.width / s.to.width);
+                const auto fy = static_cast<std::size_t>(s.from.y + (static_cast<float>(y) - s.to.y) * s.from.height / s.to.height);
+                out[static_cast<std::size_t>(y) * w + x] = p->pixels[fy * p->width + fx];
+            }
+    return {pngUri(out, w, h, kCGImageAlphaPremultipliedFirst), box};
+}
+
 // A place 字景 has reached, as the window lays it in: one pixel of the core's picture to a point.
 std::string pictureUri(const CandidateLayout &L, bool dark, std::uint32_t place, float hour, const MPVoyageMoment &moment) {
     if (!L.picture) return {};
@@ -118,24 +152,12 @@ std::string pictureUri(const CandidateLayout &L, bool dark, std::uint32_t place,
     } else {
         mp_cand_picture(&scene, w, h, pixels.data());
     }
-    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
     // Four pixels to a point, so rsvg-convert does not smooth the picture.
     constexpr std::uint32_t k = 4;
     std::vector<std::uint32_t> large(static_cast<std::size_t>(w) * k * h * k);
     for (std::uint32_t y = 0; y < h * k; ++y)
         for (std::uint32_t x = 0; x < w * k; ++x) large[static_cast<std::size_t>(y) * w * k + x] = pixels[static_cast<std::size_t>(y / k) * w + x / k];
-    CGContextRef context = CGBitmapContextCreate(large.data(), w * k, h * k, 8, static_cast<std::size_t>(w) * k * 4, rgb,
-                                                 static_cast<std::uint32_t>(kCGImageAlphaNoneSkipFirst) | static_cast<std::uint32_t>(kCGBitmapByteOrder32Little));
-    CGImageRef image = CGBitmapContextCreateImage(context);
-    CFMutableDataRef data = CFDataCreateMutable(nullptr, 0);
-    CGImageDestinationRef file = CGImageDestinationCreateWithData(data, CFSTR("public.png"), 1, nullptr);
-    CGImageDestinationAddImage(file, image, nullptr);
-    CGImageDestinationFinalize(file);
-    const std::string bytes(reinterpret_cast<const char *>(CFDataGetBytePtr(data)), static_cast<std::size_t>(CFDataGetLength(data)));
-    for (CFTypeRef object : {static_cast<CFTypeRef>(file), static_cast<CFTypeRef>(data), static_cast<CFTypeRef>(image),
-                             static_cast<CFTypeRef>(context), static_cast<CFTypeRef>(rgb)})
-        CFRelease(object);
-    return "data:image/png;base64," + base64(bytes);
+    return pngUri(large, w * k, h * k, kCGImageAlphaNoneSkipFirst);
 }
 
 struct Words {
@@ -192,8 +214,8 @@ std::string onPage(const std::string &window, SizeF size, bool dark, float scale
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        std::fprintf(stderr, "usage: render_previews <Windows/UI/Assets> <output dir>\n");
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: render_previews <Windows/UI/Assets> <output dir> [a skin package]\n");
         return 2;
     }
     const std::string assets = argv[1], out = argv[2];
@@ -295,6 +317,25 @@ int main(int argc, char **argv) {
         scenarios.push_back(row);
     }
 
+    const std::unique_ptr<SkinPack> pack = argc > 3 ? SkinPack::open(argv[3]) : nullptr;
+    if (!pack) std::printf("no skin package: missing, or refused by this library\n");
+    else
+        for (auto appearance : {Appearance::Light, Appearance::Dark}) {
+            Scenario row{std::string(appearance == Appearance::Dark ? "dark" : "light") + "-pack", kSushi, appearance};
+            row.frame.skin = CandidateSkin::Pack;
+            row.hovered = 2;
+            Scenario open = row, column = row, one = row, contrast = row;
+            open.name += "-open";
+            open.open = true;
+            column.name += "-vertical";
+            column.frame.vertical = true;
+            one.name += "-single";
+            one.words = kOne;
+            contrast.name += "-contrast";
+            contrast.highContrast = true;
+            for (const auto &s : {row, open, column, one, contrast}) scenarios.push_back(s);
+        }
+
     for (const char *file : {"pixel_a.ttf", "pixel_b.otf"}) {
         const std::string path = assets + "/fonts/" + file;
         CFURLRef url = CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8 *>(path.data()),
@@ -338,11 +379,19 @@ int main(int argc, char **argv) {
         // High contrast uses the colours of Windows' "Night sky" theme.
         const Color window = Color::rgb(0x000000), text = Color::rgb(0xFFFFFF), chosen = Color::rgb(0xD6B4FD),
                     chosenText = Color::rgb(0x2B2B2B), gray = Color::rgb(0xA6A6A6);
-        const Theme theme = s.frame.skin != CandidateSkin::Glass ? makePaperTheme(s.appearance, s.frame.skin == CandidateSkin::Christmas, s.highContrast, window, text, chosen, chosenText, gray)
+        const bool worn = s.frame.skin == CandidateSkin::Pack && !s.highContrast;
+        const Theme theme = worn ? pack->theme(dark) : s.frame.skin != CandidateSkin::Glass ? makePaperTheme(s.appearance, s.frame.skin == CandidateSkin::Christmas, s.highContrast, window, text, chosen, chosenText, gray)
                                     : makeTheme(s.appearance, s.palette, s.transparency, s.highContrast, window, text, chosen, chosenText, gray);
         const Scene scene = buildScene(layout, model, theme);
         SvgAssets pictures = svgAssets;
         pictures.picture = pictureUri(layout, dark, static_cast<std::uint32_t>(s.place), s.hour, s.moment);
+        if (worn) {
+            const MPCandSkinLook look = SkinPack::look(dark, 2, 2026, 12, 20, 12, 0);
+            pictures.plate = [&, look](const DrawCommand &c) { return plateOf(*pack, c, look); };
+            if (auto cats = pack->cats(CandidateList::Act::Rest, packRow(s.frame.size), look, 0))
+                pictures.cats = {pngUri(cats->picture.pixels, cats->picture.width, cats->picture.height, kCGImageAlphaPremultipliedFirst),
+                                 cats->frame.offset(layout.ground.right(), layout.ground.y)};
+        }
         write(s.name, scene, pictures, dark);
     }
     for (auto appearance : {Appearance::Light, Appearance::Dark})

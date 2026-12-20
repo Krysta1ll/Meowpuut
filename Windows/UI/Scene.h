@@ -7,6 +7,7 @@
 #include "Theme.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,8 @@ struct Paint {
 // The cats on the glass; 聖誕's cats, and its snow: the two ends and what is drawn out between them.
 enum class Sprite { Mimimo, Momo, WinterMimimo, WinterMomo, SnowLeft, Snow, SnowRight };
 std::string spriteFile(Sprite sprite); // its name in Assets
+// What a skin package draws under the words (MP_CAND_SKIN): one row, the selected word, many rows.
+enum class Plate : std::uint32_t { Row, Selected, Panel };
 enum class TextAlign { Leading, Trailing };
 
 struct DrawCommand {
@@ -50,6 +53,7 @@ struct DrawCommand {
         Image,          // `sprite` stretched to `rect` at `opacity`, blurred by `blur`, moved by `transform`;
                         // with a `tint` (alpha > 0) only its shape is drawn, in that colour
         Picture,        // the place 字景 has reached (mp_cand_picture) fills `rect`; the window lays it on afterwards
+        Plate,          // the package's `plate` for the box `rect`; without one, `rect` with corner `radius` in `paint`
         Text            // one line of `text` in `face`; `x` is its leading or trailing edge
     };
     Kind kind = Kind::FillPath;
@@ -60,6 +64,7 @@ struct DrawCommand {
     Paint paint;                      // Text uses paint.color
     float blur = 0, offsetY = 0;      // Gaussian sigma, in DIPs
     Sprite sprite = Sprite::Mimimo;
+    ui::Plate plate = ui::Plate::Row;
     float opacity = 1;
     Affine transform;
     Color tint{0, 0, 0, 0};

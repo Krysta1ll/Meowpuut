@@ -38,10 +38,11 @@ struct CandidateWindowOptions {
     ToneSetting tone = ToneSetting::System;
     CandidateTextSize textSize = CandidateTextSize::Standard;
     CandidateSkin skin = CandidateSkin::Paper;
+    std::string pack;             // the id of CandidateSkin::Pack; the window is 字景 when its package is missing or refused
     unsigned count = 7;           // candidates in the closed row: 5, 7 or 9
     bool vertical = false;        // the closed row runs down
     bool pixel = false;           // 字景's candidates in 俐方體
-    bool picture = true;          // what is at the right end: 字景's place, the flight, 聖誕's cats
+    bool picture = true;          // what is at the right end: 字景's place, the flight, the cats of 聖誕 or a package
     bool modeHint = true;         // 中 or 英 by the caret when they change places
     bool simplified = false;      // picks Microsoft YaHei UI and zh-CN shaping
     std::wstring assetDirectory;  // empty: "Assets" next to this module

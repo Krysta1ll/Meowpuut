@@ -16,7 +16,7 @@
 //
 //   --at X,Y                 caret position in screen pixels
 //   --shape capsule|wave|cloud   --tone light|dark|system
-//   --skin paper|glass|christmas|home   --text-size small|standard|large   --count 5|7|9
+//   --skin paper|glass|christmas|home|<id of a package in Skins beside Assets>   --text-size small|standard|large   --count 5|7|9
 //   --vertical   --pixel   --no-picture
 //   --type <keys>            type ASCII keys through the session, or
 //   --candidates a,b,ja:c    a fixed list; "ja:" marks a Japanese candidate
@@ -487,6 +487,10 @@ UINT applyScript(App &app) {
     if (skin == L"glass") options.skin = ui::CandidateSkin::Glass;
     if (skin == L"christmas") options.skin = ui::CandidateSkin::Christmas;
     if (skin == L"home") options.skin = ui::CandidateSkin::Home;
+    if (options.skin != ui::CandidateSkin::Pack && !skin.empty() && skin != L"paper" && skin != L"glass" && skin != L"christmas" && skin != L"home") {
+        options.skin = ui::CandidateSkin::Pack; // a package of the Skins folder beside Assets
+        options.pack = std::filesystem::path(skin).u8string();
+    }
     if (!count.empty()) options.count = static_cast<unsigned>(_wtoi(count.c_str()));
     if (flag(L"--vertical")) options.vertical = true;
     if (flag(L"--pixel")) options.pixel = true;

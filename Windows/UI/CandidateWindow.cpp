@@ -4,6 +4,8 @@
 #include "Blur.h"
 #include "PixelType.h"
 #include "Scene.h"
+#include "../PetLedger.h"
+#include "SkinPack.h"
 #include "Voyage.h"
 
 #include <d2d1.h>
@@ -206,6 +208,16 @@ Color sysColor(int index) {
 
 // The folder of the module this code is linked into: the text service DLL,
 // or the preview executable.
+// Premultiplied, one over the other.
+std::uint32_t over(std::uint32_t top, std::uint32_t under) {
+    const std::uint32_t rest = 255 - (top >> 24);
+    const auto part = [rest](std::uint32_t two) { // two channels at once, rounded
+        const std::uint32_t v = two * rest + 0x00800080u;
+        return ((v + ((v >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+    };
+    return top + part(under & 0x00FF00FFu) + (part((under >> 8) & 0x00FF00FFu) << 8);
+}
+
 std::wstring moduleDirectory() {
     static const int marker = 0; // any address inside this module
     HMODULE module = nullptr;
@@ -330,12 +342,13 @@ private:
     std::unordered_map<std::string, std::list<Entry>::iterator> index_;
 };
 
-enum TimerId : UINT_PTR { kCatFrame = 1, kMotion, kPicture, kHint, kFlight };
+enum TimerId : UINT_PTR { kCatFrame = 1, kMotion, kPicture, kHint, kFlight, kSeated };
 
 // The picture moves at this pace for this long after a key, then stands still.
 constexpr UINT kPictureMs = 83;
 constexpr ULONGLONG kPictureRun = 3000;
 constexpr UINT kHintMs = 1000;
+constexpr float kSeatedMs = 33; // between two pictures of a package's cats, at least
 // 「回家」 is drawn this long at a time, and the keys waiting meanwhile go first.
 constexpr double kFlightSliceMs = 4;
 constexpr std::uint32_t kNight = 0xFF0E0F1Au;
@@ -440,7 +453,11 @@ void loadCandidateSettings(CandidateWindowOptions &o) {
     const DWORD size = read(L"CandidateTextSize", static_cast<DWORD>(CandidateTextSize::Standard));
     o.textSize = size <= static_cast<DWORD>(CandidateTextSize::Large) ? static_cast<CandidateTextSize>(size) : CandidateTextSize::Standard;
     const DWORD skin = read(L"CandidateSkin", static_cast<DWORD>(CandidateSkin::Paper));
-    o.skin = skin <= static_cast<DWORD>(CandidateSkin::Home) ? static_cast<CandidateSkin>(skin) : CandidateSkin::Paper;
+    o.skin = skin <= static_cast<DWORD>(CandidateSkin::Pack) ? static_cast<CandidateSkin>(skin) : CandidateSkin::Paper;
+    wchar_t pack[68]{}; // a list of one id
+    DWORD bytes = sizeof pack;
+    o.pack.clear();
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettings, L"CandidatePack", RRF_RT_REG_MULTI_SZ, nullptr, pack, &bytes) == ERROR_SUCCESS) o.pack = std::filesystem::path(pack).u8string();
     if (const auto festival = festivalToday(); festival && festivalOutfits() && festivalWorn(*festival)) o.skin = festival->skin;
     const DWORD count = read(L"CandidateCount", 7);
     o.count = count == 5 || count == 9 ? count : 7;
@@ -514,6 +531,15 @@ struct CandidateWindow::Impl {
     int pictureW = 0, pictureH = 0;
     std::unique_ptr<Voyage> flight;           // 「回家」 only, while the window is up
 
+    // A skin package and its cats, blended over the finished frame like the picture.
+    std::unique_ptr<SkinPack> pack;
+    std::filesystem::path packFile;
+    std::optional<PackCats> catsNow;
+    CandidateList::Act catAct = CandidateList::Act::Rest; // not told yet
+    struct Box { int x0, y0, x1, y1; };
+    Box catsAt{0, 0, 0, 0};
+    std::vector<std::uint32_t> catsUnder;     // the frame at `catsAt`, without them
+
     // Device-dependent: dropped together when the target is lost.
     Com<ID2D1DCRenderTarget> rt;
     Com<ID2D1SolidColorBrush> brush;
@@ -565,6 +591,7 @@ struct CandidateWindow::Impl {
         assetDir = options.assetDirectory.empty() ? moduleDirectory() + L"\\Assets" : options.assetDirectory;
         if (dwrite) text = std::make_shared<TextCache>(dwrite, PixelType::create(assetDir + L"\\fonts"), fontFamily(), locale());
         readSystemTheme();
+        wearPack();
 
         WNDCLASSEXW wc{};
         wc.cbSize = sizeof wc;
@@ -647,6 +674,25 @@ struct CandidateWindow::Impl {
         comInitialized = false;
     }
 
+    // Looks for the package of the settings again: a newer one may have come.
+    void wearPack() {
+        std::filesystem::path file;
+        if (options.skin == CandidateSkin::Pack)
+            file = SkinPack::newest({PetLedger::defaultDirectory() / L"Skins", std::filesystem::path(assetDir).parent_path() / L"Skins"}, options.pack);
+        if (file != packFile) {
+            pack = file.empty() ? nullptr : SkinPack::open(file);
+            packFile = std::move(file);
+            catsNow.reset();
+        }
+        if (options.skin == CandidateSkin::Pack && !pack) options.skin = CandidateSkin::Paper;
+    }
+
+    MPCandSkinLook packLook() const {
+        SYSTEMTIME clock{};
+        GetLocalTime(&clock);
+        return SkinPack::look(dark(), scale, clock.wYear, clock.wMonth, clock.wDay, clock.wHour, clock.wMinute);
+    }
+
     // The window itself may be gone with its owner; showNear() makes a new one.
     bool valid() const { return classRegistered && memDC && d2dFactory && wic && text; }
 
@@ -676,6 +722,7 @@ struct CandidateWindow::Impl {
 
     Theme theme() const {
         const Appearance look = dark() ? Appearance::Dark : Appearance::Light;
+        if (pack && !highContrast) return pack->theme(dark());
         if (options.skin != CandidateSkin::Glass)
             return makePaperTheme(look, options.skin == CandidateSkin::Christmas, highContrast, sysColor(COLOR_WINDOW),
                                   sysColor(COLOR_WINDOWTEXT), sysColor(COLOR_HIGHLIGHT), sysColor(COLOR_HIGHLIGHTTEXT), sysColor(COLOR_GRAYTEXT));
@@ -755,6 +802,30 @@ struct CandidateWindow::Impl {
             const float p = static_cast<float>(pad);
             const auto dest = rectF((x0 - p) / scale, (y0 - p) / scale, (x1 + p) / scale, (y1 + p) / scale);
             rt->DrawBitmap(bitmap, &dest, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nullptr);
+        }
+    }
+
+    // In whole device pixels from the corner of its box, so nothing is resampled but the middle that stretches.
+    void drawPlate(const DrawCommand &c, ID2D1Brush *fallback) {
+        const PackPicture *p = pack ? pack->plate(c.plate, c.rect.width, c.rect.height, packLook()) : nullptr;
+        if (!p) {
+            if (!fallback) return;
+            D2D1_ROUNDED_RECT rr;
+            rr.rect = d2d(c.rect);
+            rr.radiusX = rr.radiusY = c.radius;
+            rt->FillRoundedRectangle(&rr, fallback);
+            return;
+        }
+        Com<ID2D1Bitmap> &bitmap = sprites[L"plate|" + std::to_wstring(p->serial)];
+        if (!bitmap) {
+            const auto props = bitmapProperties();
+            if (FAILED(rt->CreateBitmap(sizeU(p->width, p->height), p->pixels.data(), p->width * 4, &props, bitmap.put()))) return;
+        }
+        const RectF box = c.rect.inset(-SkinPack::kBleed, -SkinPack::kBleed);
+        const float x = std::round(box.x * scale), y = std::round(box.y * scale);
+        for (const PackSlice &s : slices(*p, std::round(box.right() * scale) - x, std::round(box.bottom() * scale) - y)) {
+            const auto from = d2d(s.from), to = rectF((x + s.to.x) / scale, (y + s.to.y) / scale, (x + s.to.right()) / scale, (y + s.to.bottom()) / scale);
+            rt->DrawBitmap(bitmap.get(), &to, 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &from);
         }
     }
 
@@ -1087,6 +1158,9 @@ struct CandidateWindow::Impl {
                 break;
             case Kind::Picture: // drawPicture(), after the frame
                 break;
+            case Kind::Plate:
+                drawPlate(c, brushFor(c.paint, hold));
+                break;
             case Kind::StrokeLine:
                 if (auto g = polyline(c.points))
                     if (ID2D1Brush *b = brushFor(c.paint, hold)) rt->DrawGeometry(g.get(), b, c.width, roundStroke.get());
@@ -1171,6 +1245,7 @@ struct CandidateWindow::Impl {
                     act = list->act();
                     actAt = typedAt;
                     if (flight) flight->react(act);
+                    if (act != CandidateList::Act::Rest) catAct = act;
                 }
             }
         }
@@ -1197,7 +1272,6 @@ struct CandidateWindow::Impl {
     // Whole device pixels a point, so its pixels stay square.
     int pictureScale() const { return std::max(1, static_cast<int>(std::lround(scale))); }
 
-    struct Box { int x0, y0, x1, y1; };
     // Inside the paper's frame, without the rule at its start.
     Box pictureBox() const {
         RectF r = *layout.picture;
@@ -1323,6 +1397,63 @@ struct CandidateWindow::Impl {
         present();
     }
 
+    // --- the cats of a skin package ------------------------------------------------------------------------------------
+    std::uint32_t *dibRow(int y) { return static_cast<std::uint32_t *>(dibBits) + static_cast<std::size_t>(y) * dibW; }
+
+    // Over the finished frame; what was under them is kept, so the next picture needs no new frame.
+    void drawCats() {
+        catsUnder.clear();
+        if (!catsNow || !dibBits) return;
+        GdiFlush();
+        const PackPicture &p = catsNow->picture;
+        const int x = static_cast<int>(std::lround((layout.ground.right() + catsNow->frame.x) * scale));
+        const int y = static_cast<int>(std::lround((layout.ground.y + catsNow->frame.y) * scale));
+        const Box at{std::max(x, 0), std::max(y, 0), std::min(x + static_cast<int>(p.width), static_cast<int>(pixels.cx)),
+                     std::min(y + static_cast<int>(p.height), static_cast<int>(pixels.cy))};
+        if (at.x0 >= at.x1 || at.y0 >= at.y1) return;
+        catsAt = at;
+        for (int row = at.y0; row < at.y1; ++row) {
+            std::uint32_t *to = dibRow(row);
+            catsUnder.insert(catsUnder.end(), to + at.x0, to + at.x1);
+            const std::uint32_t *from = p.pixels.data() + static_cast<std::size_t>(row - y) * p.width;
+            for (int column = at.x0; column < at.x1; ++column) to[column] = over(from[column - x], to[column]);
+        }
+    }
+
+    void takeCatsOff() {
+        if (catsUnder.empty() || !dibBits) return;
+        GdiFlush();
+        auto from = catsUnder.begin();
+        for (int row = catsAt.y0; row < catsAt.y1; ++row, from += catsAt.x1 - catsAt.x0)
+            std::copy(from, from + (catsAt.x1 - catsAt.x0), dibRow(row) + catsAt.x0);
+        catsUnder.clear();
+    }
+
+    // The words go out with this key; the cats follow when they have not been drawn yet or were told something.
+    void placeCats() {
+        if (!pack || highContrast || compact || !options.picture) {
+            catsNow.reset();
+            catsUnder.clear();
+            KillTimer(hwnd, kSeated);
+            return;
+        }
+        if (!catsNow || catAct != CandidateList::Act::Rest) SetTimer(hwnd, kSeated, USER_TIMER_MINIMUM, nullptr);
+        drawCats();
+    }
+
+    void onSeatedTimer() {
+        if (dirty || rendering) return; // after the frame that follows at once
+        KillTimer(hwnd, kSeated);
+        if (!shown || hint || !pack) return;
+        takeCatsOff();
+        catsNow = pack->cats(catAct, packRow(options.textSize), packLook(), static_cast<double>(GetTickCount64()));
+        catAct = CandidateList::Act::Rest;
+        drawCats();
+        present();
+        if (catsNow && catsNow->wait >= 0 && animationsOn())
+            SetTimer(hwnd, kSeated, static_cast<UINT>(std::max(catsNow->wait, kSeatedMs)), nullptr);
+    }
+
     // Draws the current content and hands it to the window. False when
     // nothing new reached the screen.
     bool render() {
@@ -1385,7 +1516,11 @@ struct CandidateWindow::Impl {
             drawn = true;
         }
         if (!drawn) return false;
-        if (!hint) placePicture();
+        catsUnder.clear();
+        if (!hint) {
+            placePicture();
+            placeCats();
+        }
         return commit(before, pixels);
     }
 
@@ -1512,6 +1647,7 @@ struct CandidateWindow::Impl {
         }
         // Trim per-frame caches when idle so background host processes stay lean.
         flight.reset();
+        catsNow.reset();
         shadows.clear();
         decoded.clear();
         if (sprites.size() > 16) sprites.clear();
@@ -1525,7 +1661,7 @@ struct CandidateWindow::Impl {
     // animations off the cat stays still.
     void stopTimers() {
         if (hwnd) // never KillTimer(nullptr, …): that is the host's thread timer
-            for (const UINT_PTR id : {kCatFrame, kMotion, kPicture, kHint, kFlight}) KillTimer(hwnd, id);
+            for (const UINT_PTR id : {kCatFrame, kMotion, kPicture, kHint, kFlight, kSeated}) KillTimer(hwnd, id);
         pictureRunning = false;
         petStart[0] = petStart[1] = 0;
     }
@@ -1534,6 +1670,7 @@ struct CandidateWindow::Impl {
         if (id == kMotion) { requestRedraw(); return; }
         if (id == kPicture) { onPictureTimer(); return; }
         if (id == kFlight) { onFlightTimer(); return; }
+        if (id == kSeated) { onSeatedTimer(); return; }
         if (id == kHint) { hide(); return; }
         if (id != kCatFrame) return;
         const ULONGLONG now = GetTickCount64();
@@ -1793,6 +1930,7 @@ void CandidateWindow::setOptions(const CandidateWindowOptions &options) {
         impl_->decoded.clear();
         impl_->sprites.clear();
     }
+    impl_->wearPack();
     if (impl_->shown) impl_->requestRedraw();
 }
 

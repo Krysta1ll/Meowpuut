@@ -67,7 +67,7 @@ if(MSVC)
 endif()
 
 if(WIN32)
-    add_library(MeowpuutCandidateWindow STATIC UI/CandidateWindow.cpp UI/PixelType.cpp UI/Voyage.cpp)
+    add_library(MeowpuutCandidateWindow STATIC UI/CandidateWindow.cpp UI/PixelType.cpp UI/SkinPack.cpp UI/Voyage.cpp)
     target_link_libraries(MeowpuutCandidateWindow PUBLIC MeowpuutCandidateLayout MeowpuutWindowsSession d2d1 dwrite windowscodecs ole32 uuid
                           user32 gdi32 advapi32)
     target_compile_definitions(MeowpuutCandidateWindow PUBLIC UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)

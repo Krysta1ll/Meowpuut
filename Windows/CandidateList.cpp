@@ -40,6 +40,11 @@ MPCandOptions candidateOptions(const CandidateFrame &f) {
         o.pad = 8;
         o.lead = 5;
         o.trail = f.plain || christmas ? 5.0f : 2.0f;
+        if (f.skin == ui::CandidateSkin::Pack) {
+            o.picture = 0;
+            o.height = ui::packRow(f.size);
+            o.pad = o.lead = o.trail = 9;
+        }
     } else {
         o.height = pick(33, 35, 41);
         o.pad = 9;

@@ -86,9 +86,10 @@ struct CatReaction {
 CatReaction catReaction(Cat cat, float t);
 
 // 字景, paper in an ink frame with the place the journey has reached; the glass with the cats on its edge; 聖誕, a plain
-// card with snow on its edge and the cats in their winter things; 「回家」, 字景 by night with the New Year flight.
+// card with snow on its edge and the cats in their winter things; 「回家」, 字景 by night with the New Year flight; a skin
+// package, a card with the pictures it brings (SkinPack.h).
 // The numbers are the setting's (docs/SETTINGS.md).
-enum class CandidateSkin { Glass = 0, Paper = 1, Christmas = 2, Home = 3 };
+enum class CandidateSkin { Glass = 0, Paper = 1, Christmas = 2, Home = 3, Pack = 4 };
 constexpr bool glyph(CandidateSkin skin) { return skin == CandidateSkin::Paper || skin == CandidateSkin::Home; }
 
 // A transition under way: the new state is already there and takes keys, only
@@ -120,9 +121,9 @@ struct CandidateViewModel {
     Motion motion;
 };
 
-// Clear space round the ground, for its shadows; 字景's, 聖誕's and the glass's.
+// Clear space round the ground, for its shadows; 字景's, 聖誕's, a package's (its cats stand over it) and the glass's.
 struct GroundMargin { float left, top, right, bottom; };
-constexpr GroundMargin kPaperMargin{16, 8, 16, 20}, kSnowMargin{16, 10, 16, 20}, kGlassMargin{14, 4, 14, 18};
+constexpr GroundMargin kPaperMargin{16, 8, 16, 20}, kSnowMargin{16, 10, 16, 20}, kPackMargin{16, 36, 16, 20}, kGlassMargin{14, 4, 14, 18};
 // 聖誕: the room its cats take at the end of the row, a cat, the card's corners, and the snow, which stands
 // kSnowOver above the card.
 constexpr float kWinterSeats = 65, kWinterCat = 39, kCardCorner = 13, kSnowOver = 8, kSnowHeight = 17, kSnowEnd = 39;
@@ -132,6 +133,8 @@ constexpr float kCatRoom = 32, kPanelInset = 5, kPanelCorner = 18;
 // A shorter bar is a capsule whatever the shape: between its waves or bumps no cat finds a level seat.
 constexpr float kShapedWidth = 230;
 float glassHeight(CandidateTextSize size);
+// A package's row: 2 DIPs of its own ground over and under, as on a keyboard.
+constexpr float packRow(CandidateTextSize size) { return size == CandidateTextSize::Small ? 38.0f : size == CandidateTextSize::Large ? 50.0f : 44.0f; }
 
 // Where a cat's picture and its measurements come from.
 struct CatArt {
