@@ -36,9 +36,10 @@ mkdir -p "$OUT/skins"
 python3 scripts/skins.py copy "$OUT/skins"
 [ -n "${MEOWPUUT_DEV_PACKAGE:-}" ] || python3 scripts/skins.py check "$OUT/skins"
 
-if [ -z "${MEOWPUUT_LEXICON_DIR:-}" ] && [ ! -f "$LEX/mimo_base.bin" ]; then
+if [ -z "${MEOWPUUT_LEXICON_DIR:-}" ] && ! python3 -I Engine/scripts/packed_lexicon.py current "$LEX" 2>/dev/null; then
   bash Engine/scripts/build-lexicon.sh
 fi
+python3 -I Engine/scripts/packed_lexicon.py current "$LEX"
 python3 scripts/export-windows-lexicon.py "$LEX" "$OUT/export" --runtime-only >/dev/null
 COMMIT=$(git rev-parse HEAD)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
@@ -151,6 +152,7 @@ EOF
   rm -rf "$OUT/steam-depot-${ARCH}"
   cp -R "$STAGE" "$OUT/steam-depot-${ARCH}"
   (cd "$OUT" && rm -f "$NAME.zip" && zip -9qrX "$NAME.zip" "$NAME")
+  python3 -I Engine/scripts/packed_lexicon.py packed "$LEX" "$OUT/$NAME.zip"
   echo "Packed $OUT/$NAME.zip ($(du -h "$OUT/$NAME.zip" | cut -f1))"
 done
 (cd "$OUT" && shasum -a 256 Meowpuut-*.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
