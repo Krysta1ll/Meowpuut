@@ -267,11 +267,8 @@ final class CandidatePanelController {
         o.number_gap = 5
         o.bar = 28
         if style.glyph {
-            let drawn = style.skin != .home || !preferences.turnedOff.contains("home-scene")
-            o.picture = preferences.candidatePicture && drawn && !fullScreen && !style.contrast ? 84 : 0
             (o.height, o.pad, o.paw, o.lead, o.trail) = (Float(text.row), 8, 13, 5, fullScreen ? 5 : 2)
         } else if style.skin == .christmas {
-            o.picture = preferences.catGlassSkin && !fullScreen && !style.contrast ? Float(ChristmasArt.seats) : 0
             (o.height, o.pad, o.paw, o.lead, o.trail) = (Float(text.row), 8, 13, 5, 5)
         } else if style.pack != nil {
             (o.height, o.pad, o.paw, o.lead, o.trail) = (Float(text.packRow), 9, 13, 9, 9)
@@ -307,10 +304,13 @@ final class CandidatePanelController {
         // A new line starts over; on the same line the window stays on its side.
         if let line = placedLine, !candidateSameLine(line, caret) { below = nil }
         placedLine = caret
-        let height = glass?.size.height ?? layout.size.height
+        let preferences = Preferences.shared
+        view.scenery = style.glyph && preferences.candidatePicture && !fullScreen && !style.contrast
+            && (style.skin != .home || !preferences.turnedOff.contains("home-scene"))
+        view.seats = preferences.catGlassSkin && !fullScreen
+        let height = glass?.size.height ?? layout.size.height + (view.scenery ? CandidateView.land : 0)
         let useBelow = candidateGoesBelow(height: height, anchor: caret, bounds: bounds, keeping: below)
         below = useBelow
-        view.seats = Preferences.shared.catGlassSkin && !fullScreen
         view.update(layout, style: style, glass: glass, scale: screens[index].scale, above: !useBelow)
         panel.title = InterfaceText.system("喵撲候選", "喵扑候选")
         let size = view.fittingLayoutSize
@@ -408,7 +408,7 @@ enum CandidateMenu {
 
     static func switches(_ t: InterfaceText = .system, _ p: Preferences = .shared, on day: Date = Date()) -> [Choice] {
         func toggle(_ name: String, _ key: String, _ on: Bool) -> Choice { Choice(name: name, command: key + (on ? ":off" : ":on"), on: on) }
-        var out = [p.wornSkin(on: day).glyph ? toggle(t("右端的風景", "右端的风景"), "picture", p.candidatePicture)
+        var out = [p.wornSkin(on: day).glyph ? toggle(t("風景和小貓", "风景和小猫"), "picture", p.candidatePicture)
                                              : toggle(t("米米莫與莫莫", "米米莫与莫莫"), "cats", p.catGlassSkin)]
         if p.festivalOutfits, let festival = FestivalDay.on(day) {
             out.insert(toggle(t("穿「\(festival.name(t))」", "穿“\(festival.name(t))”"), "festival-now", !p.festivalsSkipped.contains(festival.id)), at: 0)

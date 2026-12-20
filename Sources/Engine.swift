@@ -113,7 +113,7 @@ final class Preferences: ObservableObject {
     @Published var candidateCount: Int = 7 { didSet { save(candidateCount, "candidateCount") } }
     @Published var candidateDirection: CandidateDirection = .row { didSet { save(candidateDirection.rawValue, "candidateDirection") } }
     @Published var candidateFace: CandidateFace = .clear { didSet { save(candidateFace.rawValue, "candidateFace") } }
-    /// 字景: the small picture at the right end.
+    /// 字景: the strip with the place and the cats over the words.
     @Published var candidatePicture: Bool = true { didSet { save(candidatePicture, "candidatePicture") } }
     /// 中 or 英 at the caret when the way of typing changes.
     @Published var modeHint: Bool = true { didSet { save(modeHint, "modeHint") } }

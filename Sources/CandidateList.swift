@@ -47,7 +47,6 @@ struct CandidateLayout: Equatable {
     var total = 0
     var totalRight: CGFloat = 0
     var arrow: CGRect?
-    var picture: CGRect?
     var track: CGRect?
     var thumb = CGRect.zero
 
@@ -187,7 +186,7 @@ final class CandidateList {
         func some(_ r: MPCandRect) -> CGRect? { r.w > 0 ? rect(r) : nil }
         var out = CandidateLayout(size: CGSize(width: CGFloat(raw.width), height: CGFloat(raw.height)), open: raw.open != 0,
                                   change: .init(rawValue: raw.change) ?? .none, total: Int(raw.total), totalRight: CGFloat(raw.total_right),
-                                  arrow: some(raw.arrow), picture: some(raw.picture), track: some(raw.track), thumb: rect(raw.thumb))
+                                  arrow: some(raw.arrow), track: some(raw.track), thumb: rect(raw.thumb))
         for index in 0..<raw.cells {
             var cell = MPCandCell(text: nil, len: 0, item: 0, number: 0, selected: 0, frame: MPCandRect(), number_x: 0, text_x: 0, paw_x: 0)
             guard mp_cand_cell(handle, index, &cell) != 0 else { continue }

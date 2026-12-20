@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 // What the macOS candidate window draws, from the layout the shared rules made (CandidateList.swift). Three grounds: 字景,
-// paper in an ink frame with a small picture of where the journey is at its right end (「回家」 is its night, with the New Year
-// flight there); 聖誕, a plain card with snow on its edge and the cats in their winter things; and the glass, with 米米莫 and
-// 莫莫 on its edge (CatGlass.swift). A skin package brings its own pictures for the ground, the selected word and the cats
+// paper in an ink frame with a strip of where the journey is over the words (「回家」 is its night, with the New Year flight
+// there); 聖誕, a plain card with snow on its edge and the cats in their winter things on the snow; and the glass, with 米米莫
+// and 莫莫 on its edge (CatGlass.swift). A skin package brings its own pictures for the ground, the selected word and the cats
 // (SkinPack.swift). The words are drawn first; the picture is a bitmap of its own that follows them.
 
 /// How the window looks now: the skin worn, the settings and the system's accessibility choices.
@@ -82,8 +82,8 @@ struct CandidateStyle: Equatable {
 
 /// 聖誕's pictures, cut from the phone's own (Resources/Christmas).
 enum ChristmasArt {
-    /// Width the two cats take at the right end.
-    static let seats: CGFloat = 65
+    /// Width the two cats take, and how far their end is from the card's: there the snow under them is level.
+    static let seats: CGFloat = 65, inset: CGFloat = 40
     static let cat: CGFloat = 39
     /// The snow: how far it stands over the card's edge and beside it, and its own height.
     static let over: CGFloat = 8, beside: CGFloat = 1, snow: CGFloat = 17
@@ -211,12 +211,17 @@ final class CandidateView: NSView {
     private let root = CALayer(), contact = CAShapeLayer(), cast = CAShapeLayer(), rim = CAShapeLayer(), paper = CAShapeLayer()
     private let body = CALayer(), bodyMask = CAShapeLayer(), list = CALayer(), bar = CALayer(), words = CALayer()
     private let hoverShape = CAShapeLayer(), mark = CAGradientLayer(), markMask = CAShapeLayer(), picture = CALayer()
+    /// 字景's strip over the words is out (`land`).
+    var scenery = false
+    /// Its height, the rule under it included, and the steps its picture grows in: from key to key the place stays.
+    static let land: CGFloat = 52
+    private static let landStep: CGFloat = 40
     /// 聖誕: 米米莫, 莫莫 and the snow.
     private let cats = [CALayer(), CALayer()], snow = CALayer()
     /// A skin package: its ground, the selected word's fill, and its cats, which stand over the window's edge.
     private let plate = CALayer(), chosen = CALayer(), seated = CALayer()
     private var catTimer: Timer?, catAct = Act.rest, catsAt = CGRect.zero
-    /// Its cats are out.
+    /// The cats on the window's edge are out.
     var seats = false
     private var voyage: VoyagePicture?
     private let surface = FlippedView()
@@ -227,6 +232,8 @@ final class CandidateView: NSView {
     private var place: UInt32 = 0
     private var act = Act.rest
     private var actAt: CFTimeInterval = 0, typedAt: CFTimeInterval = 0
+    /// Points the cats have walked, while keys came in, and when that was last reckoned.
+    private var walked: Float = 0, walkedAt: CFTimeInterval = 0
     private var timer: Timer?
     private var wheel: CGFloat = 0
 
@@ -246,11 +253,12 @@ final class CandidateView: NSView {
         addSubview(surface)
         surface.layer?.addSublayer(root)
         for layer in [contact, cast, rim, paper, body] { root.addSublayer(layer) }
-        for layer in [plate, list, bar, picture] + cats { body.addSublayer(layer) }
-        for layer in [snow, seated] { root.addSublayer(layer) }
+        for layer in [plate, list, bar, picture] { body.addSublayer(layer) }
+        for layer in cats + [snow, seated] { root.addSublayer(layer) }
         for layer in [hoverShape, mark, chosen, words] { list.addSublayer(layer) }
         mark.mask = markMask
         picture.magnificationFilter = .nearest
+        picture.contentsGravity = .center
         for layer in [picture, snow, plate, chosen, seated] + cats { layer.isHidden = true }
         snow.contentsCenter = CGRect(x: 0.46, y: 0, width: 0.08, height: 1)
         (cats[0].shadowColor, cats[0].shadowRadius, cats[0].shadowOffset) = (CGColor(srgbRed: 1, green: 237.0 / 255, blue: 214.0 / 255, alpha: 1), 1.6, .zero)
@@ -273,9 +281,10 @@ final class CandidateView: NSView {
             origin = CGPoint(x: ground.minX, y: margin.top + glass.contentTop)
             fittingLayoutSize = CGSize(width: glass.size.width + margin.left + margin.right, height: glass.size.height + margin.top + margin.bottom)
         } else {
-            margin = NSEdgeInsets(top: nextStyle.skin == .christmas ? ChristmasArt.over + 2 : nextStyle.pack != nil ? Self.seat : 8, left: 16, bottom: 20, right: 16)
-            ground = CGRect(x: margin.left, y: margin.top, width: next.size.width, height: next.size.height)
-            origin = ground.origin
+            margin = NSEdgeInsets(top: nextStyle.pack != nil || nextStyle.skin == .christmas && seats ? Self.seat : nextStyle.skin == .christmas ? ChristmasArt.over + 2 : 8, left: 16, bottom: 20, right: 16)
+            let over = scenery ? Self.land : 0
+            ground = CGRect(x: margin.left, y: margin.top, width: next.size.width, height: over + next.size.height)
+            origin = CGPoint(x: ground.minX, y: ground.minY + over)
             fittingLayoutSize = CGSize(width: ground.width + margin.left + margin.right, height: ground.height + margin.top + margin.bottom)
         }
         showBackdrop(glass)
@@ -442,10 +451,10 @@ final class CandidateView: NSView {
     }
 
     private func placePicture(_ style: CandidateStyle) {
-        guard let box = layout.picture, style.glyph else { picture.isHidden = true; timer?.invalidate(); timer = nil; return }
-        let beside = box.minY == 0
-        // 1 pt of rule between the words and the picture; the paper's own edge is the window's frame.
-        let frame = beside ? CGRect(x: box.minX, y: 1, width: box.width - 1, height: box.height - 2) : CGRect(x: 1, y: box.minY, width: box.width - 2, height: box.height - 1)
+        guard scenery else { picture.isHidden = true; timer?.invalidate(); timer = nil; return }
+        // Both ends of it are behind the paper's edge, which is the window's frame.
+        let width = (ground.width / Self.landStep).rounded(.up) * Self.landStep
+        let frame = CGRect(x: ((ground.width - width) / 2).rounded(), y: 1 - Self.land, width: width, height: Self.land - 1)
         let fresh = picture.isHidden || picture.frame.size != frame.size
         picture.isHidden = false
         picture.frame = frame
@@ -463,7 +472,7 @@ final class CandidateView: NSView {
     }
 
     private func drawPicture() {
-        guard !picture.isHidden, let style, let box = layout.picture else { return }
+        guard !picture.isHidden, let style else { return }
         let w = Int(picture.frame.width), h = Int(picture.frame.height)
         guard w > 0, h > 0 else { return }
         if style.skin == .home {
@@ -476,12 +485,14 @@ final class CandidateView: NSView {
         }
         let now = CACurrentMediaTime(), clock = Calendar.current.dateComponents([.hour, .minute], from: Date())
         if now - actAt > (act == .step ? 0.45 : 0.7) { act = .rest }
+        if act == .step && !style.still { walked += Float(min(now - walkedAt, 0.1)) * 24 }
+        walkedAt = now
         var scene = MPCandPicture(place: place, dark: style.dark ? 1 : 0, hour: Float(clock.hour ?? 10) + Float(clock.minute ?? 0) / 60,
-                                  time: style.still ? 0 : Float(now.truncatingRemainder(dividingBy: 3600)), act: style.still ? 0 : act.rawValue, age: Float(now - actAt))
+                                  time: style.still ? 0 : Float(now.truncatingRemainder(dividingBy: 3600)), act: style.still ? 0 : act.rawValue, age: Float(now - actAt), walked: walked)
         let pixels = UnsafeMutablePointer<UInt32>.allocate(capacity: w * h)
         mp_cand_picture(&scene, UInt32(w), UInt32(h), pixels)
         let line = UInt32(0xFF000000) | (style.dark ? 0x57534B : 0xB5AFA2)
-        if box.minY == 0 { for y in 0..<h { pixels[y * w] = line } } else { for x in 0..<w { pixels[x] = line } }
+        for x in (h - 1) * w..<h * w { pixels[x] = line }
         guard let provider = CGDataProvider(dataInfo: nil, data: pixels, size: w * h * 4, releaseData: { _, data, _ in UnsafeMutableRawPointer(mutating: data).deallocate() }) else { pixels.deallocate(); return }
         show(CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
@@ -502,21 +513,20 @@ final class CandidateView: NSView {
             (snow.contentsScale, snow.contents) = (backing, ChristmasArt.image("snow", scale: backing))
             snow.frame = CGRect(x: ground.minX - ChristmasArt.beside, y: ground.minY - ChristmasArt.over, width: ground.width + 2 * ChristmasArt.beside, height: ChristmasArt.snow)
         }
-        let seats = style.skin == .christmas ? layout.picture : nil
+        // On the edge, their feet in the snow; on a narrow card in the middle.
+        let left = max(ground.midX - ChristmasArt.seats / 2, ground.maxX - ChristmasArt.inset - ChristmasArt.seats)
         for (layer, (name, x)) in zip(cats, [("mimimo", -5.0), ("momo", 23.0)]) {
-            layer.isHidden = seats == nil
-            guard let seats else { continue }
+            layer.isHidden = !on || !seats
+            guard !layer.isHidden else { continue }
             layer.contents = ChristmasArt.image(name, scale: backing)
-            // Beside a row they sit on its lower edge; beside the panel, by the tabs; below a column, in the middle.
-            let beside = seats.minY == 0, left = beside ? seats.minX : seats.midX - ChristmasArt.seats / 2
-            layer.frame = CGRect(x: left + x, y: beside && !layout.open ? seats.height - 34 : seats.minY + 6, width: ChristmasArt.cat, height: ChristmasArt.cat)
+            layer.frame = CGRect(x: left + x, y: ground.minY + 3 - ChristmasArt.cat, width: ChristmasArt.cat, height: ChristmasArt.cat)
         }
         cats[0].shadowOpacity = style.dark ? 0.42 : 0
     }
 
     // MARK: A skin package
 
-    /// Room over the window for its cats.
+    /// Room over the window for the cats on its edge.
     private static let seat: CGFloat = 36
 
     private func placePack(_ style: CandidateStyle) {

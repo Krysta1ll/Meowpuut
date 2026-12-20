@@ -1,7 +1,7 @@
 import AppKit
 import Metal
 
-// 「回家」's picture at the right end of the candidate window: Core's New Year flight (`mp_voyage_*`) at one pixel a point, with
+// 「回家」's picture over the words of the candidate window: Core's New Year flight (`mp_voyage_*`) at one pixel a point, with
 // the whole sky in view and the cats looking over the lower edge. The place depends on the clock alone. Everything is on the
 // main thread but the shader's compiling; the GPU hands each picture back without anyone waiting for it.
 
