@@ -109,7 +109,7 @@ TSF 的 [`OnTestKeyDown`](https://learn.microsoft.com/en-us/windows/win32/api/ms
 
 ## 貓窩（桌面寵物）
 
-`Desk/` 是三個程序裡的第二個（`design-preview/pc/FINAL.md` §7.1）：桌面寵物「喵撲貓窩」`MeowpuutDesk.exe`。輸入法只畫候選窗裡的貓；米米莫和莫莫出門到桌面上時，由貓窩畫。貓在哪裡、做什麼、什麼時候需要再看一次，全部由 Rust 核心決定（`Engine/crates/meowpuut-pets/src/desk.rs`，C ABI `mp_desk_*`、`mp_pulse_*`）；貓窩只量桌面、轉送輸入、畫圖。
+`Desk/` 是三個程序裡的第二個（`design-preview/pc/FINAL.md` §7.1）：桌面寵物「喵撲貓窩」`MeowpuutDesk.exe`。輸入法只畫候選窗裡的貓；米米莫和莫莫出門到桌面上時，由貓窩畫。貓在哪裡、做什麼、什麼時候需要再看一次，全部由 Rust 核心決定（`Engine/closed/crates/meowpuut-pets/src/desk.rs`，C ABI `mp_desk_*`、`mp_pulse_*`）；貓窩只量桌面、轉送輸入、畫圖。
 
 - **登入項目，不經 Steam**：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `MeowpuutDesk`。`MeowpuutDesk.exe --register-login` 寫入、`--unregister-login` 拿掉；`Install.ps1` 安裝時寫入並開啟，`-Uninstall`（含 `-Steam -Uninstall`）時關掉並拿掉。貓窩從不呼叫 SteamAPI，所以不會讓你整天顯示「正在玩」。只有 64 位元（x64、Arm64）；32 位元的程式裡，x86 的 DLL 照樣送脈衝。同一個工作階段只會有一個貓窩，第二個開啟時看到第一個就結束。
 - **一隻貓一扇小視窗**：`WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE`，預設再加 `WS_EX_TRANSPARENT`（點擊穿透）。圖是使用者的黏土貓 PNG（`Assets\`，和候選窗同一批 3 px/pt 的圖，加上 CLAY-POSES 第一、二批的桌面姿勢，尺寸和錨點照 `Assets\desk.json`），用 WIC 解碼成預乘 BGRA，只做放置、鏡像、壓扁（核心給的 ≤ 6 %，畫的時候也夾在 6 % 以內）、傾斜，以及躲在視窗邊後時照 `cats.json` 的 `cut`、`paws` 裁切（只露出邊緣以上和搭在邊上的爪子），再交給 `UpdateLayeredWindow`。不重畫、不改色。腳下的接觸陰影透明度在邊緣是 0，而且不算進命中範圍。

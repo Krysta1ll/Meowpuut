@@ -1,13 +1,13 @@
 //! 字景 in the companion (FINAL.md §2): the Rust 字景 engine's pictures, handed to the page as raw pixels.
 //!
-//! The page asks, this module draws, nothing is kept but the objects the engine itself wants kept (a `Scroll` with
-//! the pictures of the places it drew lately, a `Board` with its land). Four families of command:
+//! The page asks, this module draws, nothing is kept but the object the engine itself wants kept (a `Scroll` with
+//! the pictures of the places it drew lately). Four families of command:
 //!
 //! * **The scroll** (行旅): [`scroll_open`] lays the scroll out for a window and answers with its geometry and where
 //!   each day is; [`scroll_tile`] draws a stretch of it; [`scroll_roller`] one of the two rollers; [`scroll_share`]
 //!   the picture of 截一段.
 //! * **The lead** (引首): [`lead_info`] (the counts the pictures are made from) and [`lead_picture`].
-//! * **The home keyboard** (字景 skin): [`board_open`], [`board_frame`].
+//! * **The rooms**: [`road`] (行旅's lanterns and its board) and [`place_picture`] (the candidate window's small land).
 //! * **The first run**: [`guide_picture`].
 //!
 //! Every picture comes back as one binary reply, not JSON: a header of sixteen little-endian `u32` words (the first
@@ -21,10 +21,8 @@ use meowpuut_glyph::lead::{self, CatStat};
 use meowpuut_glyph::page::Tokens;
 use meowpuut_glyph::raster::Canvas;
 use meowpuut_glyph::scenes::ALL;
-use meowpuut_glyph::pools::{PixelHanzi, Pools};
-use meowpuut_glyph::scroll::{Day, Lens, Scroll, Share, Side, Skin, View};
-use meowpuut_glyph::strip::{self, CellIn, Strip};
-use meowpuut_glyph::Key;
+use meowpuut_glyph::vignette::{self, Act, Vignette};
+use meowpuut_glyph::scroll::{Day, Lens, Scroll, Side, Skin, View};
 use meowpuut_pets::codec::PetState;
 use meowpuut_pets::Pet;
 use serde::{Deserialize, Serialize};
@@ -39,15 +37,6 @@ pub const HEADER_WORDS: usize = 16;
 #[derive(Default)]
 pub struct Glyph {
     scroll: Mutex<Option<Scroll>>,
-    board: Mutex<Option<BoardSlot>>,
-}
-
-struct BoardSlot {
-    board: Board,
-    hold: bool,
-    composing: bool,
-    /// The board has to be drawn again whatever the keys did (opened, or its look changed).
-    dirty: bool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -62,18 +51,6 @@ pub fn days_of(state: &PetState) -> Vec<Day> {
         .marks()
         .map(|m| Day { day: m.day, size: m.size, who: m.who, part: m.part, place: m.place_index(), fest: None })
         .collect()
-}
-
-/// Reads `#RRGGBB` as an opaque ARGB colour.
-fn argb(hex: &str) -> Option<u32> {
-    let h = hex.strip_prefix('#')?;
-    (h.len() == 6).then(|| u32::from_str_radix(h, 16).ok()).flatten().map(|v| 0xFF00_0000 | v)
-}
-
-/// A paper skin's tokens as the page has them: `[paper, paper2, ink, mute, red]` as `#RRGGBB`.
-fn tokens_of(hex: &[String]) -> Option<Tokens> {
-    let [paper, paper2, ink, mute, red] = hex else { return None };
-    Some(Tokens { paper: argb(paper)?, paper2: argb(paper2)?, ink: argb(ink)?, mute: argb(mute)?, red: argb(red)? })
 }
 
 fn pack_canvas(canvas: &Canvas, words: &[u32]) -> Response {
@@ -101,8 +78,6 @@ pub struct ScrollAsk {
     pub width: f64,
     pub height: f64,
     pub dark: bool,
-    /// A paper skin's `[paper, paper2, ink, mute, red]` as `#RRGGBB`; none: 字景.
-    pub paper: Option<Vec<String>>,
     pub today: u32,
 }
 
@@ -143,8 +118,7 @@ fn lens_of(name: &str) -> Lens {
 
 /// The view of a scroll as the page asked for it.
 fn view_of(ask: &ScrollAsk) -> View {
-    let skin = ask.paper.as_deref().and_then(tokens_of).map_or(Skin::Glyph, Skin::Paper);
-    View { dark: ask.dark, skin, ..View::new(lens_of(&ask.lens), ask.width, ask.height) }
+    View { dark: ask.dark, skin: Skin::Glyph, ..View::new(lens_of(&ask.lens), ask.width, ask.height) }
 }
 
 pub fn open_scroll(slot: &mut Option<Scroll>, state: &PetState, ask: &ScrollAsk) -> ScrollView {
@@ -213,17 +187,12 @@ fn raw(width: u32, height: u32, words: &[u32], rgba: Vec<u8>) -> Response {
     Response::new(out)
 }
 
-/// 截一段: days `from..=to` as one picture. Header words: `[has cats, cats x, cats y, cats h, has title, title x,
-/// title y]` (the floats as their bits); the clay cats and the brand title are for the page to lay on a paper skin.
+/// 截一段: days `from..=to` as one picture.
 #[tauri::command]
 pub async fn scroll_share(app: tauri::State<'_, crate::AppState>, from: usize, to: usize, k: u32) -> Result<Response, String> {
     let guard = lock(&app.glyph.scroll);
     let Some(scroll) = guard.as_ref() else { return Err("no scroll".to_owned()) };
-    let Share { canvas, cats, title } = scroll.share(from, to, k);
-    let f = |v: f64| (v as f32).to_bits();
-    let (c, t) = (cats.unwrap_or_default(), title.unwrap_or_default());
-    let words = [u32::from(cats.is_some()), f(c.0), f(c.1), f(c.2), u32::from(title.is_some()), f(t.0), f(t.1)];
-    Ok(pack_canvas(&canvas, &words))
+    Ok(pack_canvas(&scroll.share(from, to, k).canvas, &[]))
 }
 
 /// The name of the last place of a stretch of days (截一段's location for Steam, FINAL.md §6.4); empty when none of
@@ -299,6 +268,75 @@ pub fn lead_info(app: tauri::State<'_, crate::AppState>) -> Result<LeadInfo, Str
     Ok(lead_info_of(&app.reading_for_glyph()?.state))
 }
 
+/// 行旅's road: what the twelve lanterns and the board beside it say.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Road {
+    pub names: Vec<&'static str>,
+    /// The twelve places, nearest lantern first: the ones reached in the order they were first reached, then the ones
+    /// still to come in the order the road comes to them.
+    pub order: Vec<usize>,
+    /// How many times each place was reached.
+    pub visits: [u32; 12],
+    pub here: usize,
+    pub next: usize,
+    /// Characters left to the next place.
+    pub left: i64,
+}
+
+#[must_use]
+pub fn road_of(characters: u64) -> Road {
+    let distance = journey::distance_of(i64::try_from(characters).unwrap_or(i64::MAX));
+    let mut journey = Journey::new();
+    let places = journey::places(distance, &mut journey);
+    let (n, from) = journey.at(distance);
+    let here = journey.place_at(n);
+    let mut order = Vec::with_capacity(ALL.len());
+    for k in 0.. {
+        if order.len() == ALL.len() {
+            break;
+        }
+        let scene = journey.place_at(k).scene;
+        if !order.contains(&scene) {
+            order.push(scene);
+        }
+    }
+    let per = journey::distance_of(1);
+    Road {
+        names: ALL.iter().map(|s| s.name).collect(),
+        order,
+        visits: places.visits,
+        here: here.scene,
+        next: journey.place_at(n + 1).scene,
+        left: (from + i64::from(here.len) - distance + per - 1) / per,
+    }
+}
+
+#[tauri::command]
+pub fn road(app: tauri::State<'_, crate::AppState>) -> Result<Road, String> {
+    Ok(road_of(app.reading_for_glyph()?.state.snapshot.committed_graphemes))
+}
+
+#[derive(Deserialize)]
+pub struct VignetteAsk {
+    pub place: usize,
+    pub dark: bool,
+    pub hour: f32,
+    pub w: usize,
+    pub h: usize,
+}
+
+/// The small picture of a place, the one the candidate window shows at its right end. One pixel is one point.
+#[tauri::command]
+pub fn place_picture(ask: VignetteAsk) -> Result<Response, String> {
+    if ask.w == 0 || ask.w > 1024 || ask.h < 16 || ask.h > 1024 {
+        return Err("no such size".to_owned());
+    }
+    let mut out = vec![0u32; ask.w * ask.h];
+    vignette::draw(&Vignette { place: ask.place, dark: ask.dark, hour: ask.hour, time: 4.0, act: Act::Rest, age: 0.0 }, &mut out, ask.w, ask.h);
+    Ok(raw(ask.w as u32, ask.h as u32, &[], out.iter().flat_map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8, 255]).collect()))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LeadAsk {
@@ -330,222 +368,6 @@ pub async fn lead_picture(app: tauri::State<'_, crate::AppState>, ask: LeadAsk) 
         other => return Err(format!("no lead picture {other}")),
     };
     Ok(pack_canvas(&cv, &[]))
-}
-
-// ---- the home keyboard ----------------------------------------------------------------------------------------------------
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BoardAsk {
-    pub windows: bool,
-    pub zhuyin: bool,
-    pub pitch: f64,
-    pub dark: bool,
-    /// The place the cats are in (an index of the twelve).
-    pub place: usize,
-    /// The cats are out on the desktop.
-    pub out: bool,
-    /// The system's reduced motion.
-    pub still: bool,
-}
-
-#[derive(Serialize)]
-pub struct BoardSize {
-    pub w: f64,
-    pub h: f64,
-}
-
-fn os_of(windows: bool) -> board::Os {
-    if windows {
-        board::Os::Windows
-    } else {
-        board::Os::Mac
-    }
-}
-
-#[tauri::command]
-pub fn board_open(app: tauri::State<'_, crate::AppState>, ask: BoardAsk) -> BoardSize {
-    let mut board = Board::new(os_of(ask.windows), if ask.zhuyin { board::Ime::Zhuyin } else { board::Ime::Pinyin }, ask.pitch);
-    board.set_place(ask.place);
-    board.set_theme(ask.dark, 2, ask.still, true);
-    board.set_out(ask.out);
-    let (w, h) = board.size();
-    *lock(&app.glyph.board) = Some(BoardSlot { board, hold: false, composing: false, dirty: true });
-    BoardSize { w, h }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BoardFrame {
-    /// Keys that went down (`true`) or up (`false`), by `KeyboardEvent.code`, in order.
-    pub events: Vec<(String, bool)>,
-    /// ⌘ (Ctrl on Windows) is held: the map.
-    pub hold: bool,
-    pub composing: bool,
-    /// Take one tick of the clock (twelve a second while the board is busy).
-    pub step: bool,
-    /// The window lost its focus: every key is up.
-    pub release: bool,
-    /// Draw even if nothing changed.
-    pub force: bool,
-    pub k: u32,
-}
-
-/// Header words: `[busy, drawn]`. Without pixels (width 0) when nothing changed.
-#[tauri::command]
-pub async fn board_frame(app: tauri::State<'_, crate::AppState>, frame: BoardFrame) -> Result<Response, String> {
-    let t = Instant::now();
-    let mut guard = lock(&app.glyph.board);
-    let Some(slot) = guard.as_mut() else { return Err("no board".to_owned()) };
-    let mut changed = std::mem::take(&mut slot.dirty) || frame.force;
-    if frame.release {
-        slot.board.release_all();
-        changed = true;
-    }
-    if frame.hold != slot.hold {
-        slot.hold = frame.hold;
-        slot.board.set_hold(frame.hold);
-        changed = true;
-    }
-    if frame.composing != slot.composing {
-        slot.composing = frame.composing;
-        slot.board.set_composing(frame.composing);
-        changed = true;
-    }
-    for (code, down) in &frame.events {
-        if *down {
-            changed |= slot.board.key_down(code);
-        } else {
-            slot.board.key_up(code);
-            changed = true;
-        }
-    }
-    if frame.step {
-        changed |= slot.board.step();
-    }
-    let busy = u32::from(slot.board.busy());
-    if !changed {
-        return Ok(pack_empty(&[busy, 0]));
-    }
-    let mut canvas = slot.board.canvas(frame.k.clamp(1, 8));
-    slot.board.draw(&mut canvas);
-    drop(guard);
-    log_tile("board", 0, t);
-    Ok(pack_canvas(&canvas, &[busy, 1]))
-}
-
-/// A key of the board by its code, for the clicks: `(x, y, w, h)` in points.
-#[tauri::command]
-pub fn board_keys(app: tauri::State<'_, crate::AppState>) -> Vec<(String, f64, f64, f64, f64)> {
-    lock(&app.glyph.board)
-        .as_ref()
-        .map(|s| s.board.keys().iter().map(|k| (k.code.to_owned(), k.x, k.y, k.w, k.h)).collect())
-        .unwrap_or_default()
-}
-
-/// Where the cats are on the journey: the place of the latest day with one known, else the place the characters have
-/// come to. Used for the home page's place name and the keyboard's land.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Here {
-    pub place: usize,
-    pub name: &'static str,
-    pub stop: usize,
-}
-
-#[must_use]
-pub fn here_of(state: &PetState) -> Here {
-    let info = lead_info_of(state);
-    let place = state.book.marks().filter_map(|m| m.place_index()).last().map_or(info.here, usize::from).min(ALL.len() - 1);
-    Here { place, name: ALL[place].name, stop: info.stop }
-}
-
-#[tauri::command]
-pub fn glyph_here(app: tauri::State<'_, crate::AppState>) -> Result<Here, String> {
-    Ok(here_of(&app.reading_for_glyph()?.state))
-}
-
-// ---- the closet's candidate card ------------------------------------------------------------------------------------------
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StripAsk {
-    pub dark: bool,
-    /// The place the cats are in (an index of the twelve).
-    pub place: usize,
-    pub k: u32,
-    pub still: bool,
-    /// What the page measured for each candidate at 12 px, in points (`number`, `text`, `paw`; the paw is for Japanese).
-    pub cells: Vec<StripCellIn>,
-    pub selected: usize,
-}
-
-#[derive(Deserialize)]
-pub struct StripCellIn {
-    pub number: f64,
-    pub text: f64,
-    pub paw: f64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StripCell {
-    pub number_x: f64,
-    pub text_x: f64,
-    pub baseline: f64,
-    pub number_color: u32,
-    pub text_color: u32,
-    pub halo: Option<u32>,
-    pub selected: bool,
-}
-
-#[derive(Serialize)]
-pub struct StripLayout {
-    pub w: f64,
-    pub h: f64,
-    pub cells: Vec<StripCell>,
-}
-
-/// The strip as the PC's candidate window is: the place, the sun behind the selected word, the cats on the ridge, settled
-/// (the engine's own tick, sixty-six of them, as the prototype's shots run). The words are the page's, over the picture.
-fn strip_of(ask: &StripAsk) -> Strip {
-    let mut s = Strip::new(Pools::new(PixelHanzi::Removed));
-    s.set_theme(ask.dark, 2, ask.still, false);
-    s.set_scale(f64::from(ask.k.clamp(1, 8)));
-    s.set_place(Some(ask.place.min(ALL.len() - 1)));
-    let cells: Vec<CellIn> = ask.cells.iter().map(|c| CellIn { number: c.number, text: c.text, paw: c.paw }).collect();
-    s.set_cells(&cells);
-    s.select(ask.selected);
-    for _ in 0..66 {
-        s.step();
-    }
-    s.key(Key::Other);
-    for _ in 0..6 {
-        s.step();
-    }
-    s
-}
-
-/// Where each word goes (the pens, the baseline, the colours); the page sets its text there.
-#[tauri::command]
-pub fn strip_layout(ask: StripAsk) -> StripLayout {
-    let s = strip_of(&ask);
-    let (w, h) = s.size();
-    let cells = s
-        .cells()
-        .iter()
-        .map(|c| StripCell { number_x: c.number_x, text_x: c.text_x, baseline: c.baseline, number_color: c.number_color, text_color: c.text_color, halo: c.halo, selected: c.selected })
-        .collect();
-    StripLayout { w, h, cells }
-}
-
-/// The strip's picture (all three layers) at `k`.
-#[tauri::command]
-pub async fn strip_picture(ask: StripAsk) -> Response {
-    let mut s = strip_of(&ask);
-    let mut canvas = s.canvas();
-    s.draw(strip::ALL_LAYERS, &mut canvas);
-    pack_canvas(&canvas, &[])
 }
 
 // ---- the skin's colours, and photos in type ---------------------------------------------------------------------------------
@@ -583,6 +405,14 @@ pub async fn photo_type(request: tauri::ipc::Request<'_>) -> Result<Response, St
 }
 
 // ---- the first run --------------------------------------------------------------------------------------------------------
+
+fn os_of(windows: bool) -> board::Os {
+    if windows {
+        board::Os::Windows
+    } else {
+        board::Os::Mac
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -629,18 +459,12 @@ mod tests {
         s
     }
 
-    #[allow(non_snake_case)]
-    fn StripCell_in(number: f64, text: f64) -> StripCellIn {
-        StripCellIn { number, text, paw: 0.0 }
-    }
-
-    fn ask(lens: &str, paper: bool) -> ScrollAsk {
+    fn ask(lens: &str) -> ScrollAsk {
         ScrollAsk {
             lens: lens.to_owned(),
             width: 1280.0,
             height: 600.0,
             dark: false,
-            paper: paper.then(|| ["#FAF2E6", "#EFE0CE", "#3A3334", "#6B5F60", "#B82E1F"].map(str::to_owned).to_vec()),
             today: 20_329,
         }
     }
@@ -648,7 +472,7 @@ mod tests {
     #[test]
     fn ledger_places_reach_the_scroll_and_days_before_them_are_rolled_up() {
         let mut slot = None;
-        let view = open_scroll(&mut slot, &state(), &ask("year", false));
+        let view = open_scroll(&mut slot, &state(), &ask("year"));
         assert_eq!(view.days.len(), 30);
         assert_eq!(view.days[0].place, None, "place 0 is 'none' in the delta: the day is rolled up");
         assert_eq!(view.days[29].place, Some(4), "the ledger stores index + 1");
@@ -656,28 +480,18 @@ mod tests {
         assert!(view.total > 1280.0 || view.total > view.painting.0 + view.painting.1 - 1.0);
         assert!(view.days[10].span.is_some() && view.days[0].span.is_none());
         assert_eq!(view.top, 0.0, "字景 is the whole page");
-        let paper = open_scroll(&mut slot, &state(), &ask("year", true));
-        assert!(paper.top > 0.0 && paper.height < 600.0, "a paper skin's plate stands in from the edges");
     }
 
     #[test]
     fn a_tile_is_straight_rgba_of_the_size_asked() {
         let mut slot = None;
-        let _ = open_scroll(&mut slot, &state(), &ask("year", false));
+        let _ = open_scroll(&mut slot, &state(), &ask("year"));
         let scroll = slot.as_mut().unwrap();
         let g = scroll.geometry();
         let (w, h, rgba) = scroll.tile_rgba(g.painting.0 as i32, 256, 2);
         assert_eq!((w, h), (512, g.height as u32 * 2));
         assert_eq!(rgba.len(), (w * h * 4) as usize);
         assert!(rgba.chunks(4).any(|p| p[3] == 255), "the painting is opaque where it is");
-    }
-
-    #[test]
-    fn colours_parse_only_whole_hex() {
-        assert_eq!(argb("#FAF2E6"), Some(0xFFFA_F2E6));
-        assert_eq!(argb("FAF2E6"), None);
-        assert_eq!(argb("#FAF2E"), None);
-        assert!(tokens_of(&["#000000".to_owned()]).is_none());
     }
 
     #[test]
@@ -696,15 +510,6 @@ mod tests {
         assert!(c.pixels.iter().any(|&p| p != paper), "a photograph leaves marks");
         let blank = meowpuut_glyph::page::photo_type(&[1, 2, 3], 32, 24, 120, 80, 2, false);
         assert!(blank.pixels.iter().all(|&p| p == paper));
-    }
-
-    #[test]
-    fn the_candidate_strip_lays_out_the_words_it_was_given() {
-        let ask = StripAsk { dark: false, place: 4, k: 2, still: false, cells: vec![StripCell_in(6.0, 24.0), StripCell_in(6.0, 24.0)], selected: 0 };
-        let layout = strip_layout(ask);
-        assert_eq!(layout.cells.len(), 2);
-        assert!(layout.w >= strip::MIN_WIDTH && (layout.h - strip::HEIGHT).abs() < 1e-9);
-        assert!(layout.cells[0].selected && layout.cells[1].text_x > layout.cells[0].text_x);
     }
 
     #[test]
@@ -733,25 +538,17 @@ mod tests {
     }
 
     #[test]
-    fn here_is_the_latest_known_place_or_where_the_characters_got_to() {
-        let h = here_of(&state());
-        assert_eq!(h.place, 4);
-        assert_eq!(h.name, ALL[4].name);
-        let fresh = here_of(&PetState::default());
-        assert_eq!(fresh.name, ALL[meowpuut_glyph::journey::start().unwrap_or(0)].name);
-    }
-
-    #[test]
-    fn the_board_lights_a_key_and_a_frame_is_pixels() {
-        let mut board = Board::new(board::Os::Mac, board::Ime::Pinyin, 44.0);
-        let mut cv = board.canvas(2);
-        board.draw(&mut cv);
-        let before = cv.pixels.clone();
-        assert!(board.key_down("KeyM"));
-        let mut cv2 = board.canvas(2);
-        board.draw(&mut cv2);
-        assert_ne!(before, cv2.pixels, "a held key shows");
-        assert!(!board.key_down("NoSuchKey"));
+    fn the_road_lists_the_reached_places_first_and_counts_down_to_the_next() {
+        let r = road_of(1_000);
+        let mut sorted = r.order.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..ALL.len()).collect::<Vec<_>>());
+        let met = r.visits.iter().filter(|&&v| v > 0).count();
+        assert!(r.order.iter().enumerate().all(|(i, &p)| (r.visits[p] > 0) == (i < met)));
+        assert!(r.left > 0);
+        let there = road_of(1_000 + r.left as u64);
+        assert_eq!(there.here, r.next);
+        assert_eq!(road_of(999 + r.left as u64).here, r.here);
     }
 
     #[test]

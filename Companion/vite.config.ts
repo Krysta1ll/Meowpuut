@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 
 // Tauri expects a fixed port and does not want the screen cleared. The pages import the cats straight from the
-// repository's assets/ (and the pixel face from Android/), so the dev server may read one level up.
+// repository's assets/ (and the pixel face from Windows/), so the dev server may read one level up.
 export default defineConfig({
   clearScreen: false,
   server: {

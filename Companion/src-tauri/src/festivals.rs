@@ -1,7 +1,7 @@
 //! Festival calendar for the Paw Book (vermilion festival days) and achievement counting (`FEST_1`, `FEST_12`).
 //!
 //! Reads the bundled festival tables (the 24 core festivals from `Resources/Festivals/festivals.json`, prioritized,
-//! plus the world festival calendar from `Android/app/src/main/assets/festivals-world/festivals-world.days.json`).
+//! plus the world festival calendar from `festivals-world.days.json`, the same file as the phones').
 //! Never leaks named dates to Steam: only distinct festival IDs met on days the user typed are counted locally.
 
 use chrono::NaiveDate;
@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 const CORE_JSON: &str = include_str!("../../../Resources/Festivals/festivals.json");
-const WORLD_JSON: &str = include_str!("../../../Android/app/src/main/assets/festivals-world/festivals-world.days.json");
+const WORLD_JSON: &str = include_str!("../festivals-world.days.json");
 const UNIX_EPOCH: Option<NaiveDate> = NaiveDate::from_ymd_opt(1970, 1, 1);
 
 #[derive(Deserialize)]

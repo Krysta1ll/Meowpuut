@@ -1,12 +1,11 @@
-// 鍵盤設定 (FINAL.md §2.6): a plain form in the paper world. Input method, script, 中日混打 and the candidate size,
-// written where the input method reads them (macOS settings.json, Windows HKCU\Software\Meowpuut); 桌面貓 (§4.2) and
-// 時間花在哪裡與好友狀態 (§11.1), written where 喵撲貓窩 reads them; Steam (achievements on open, §6.2); and 隱私與帳本:
-// what Meowpuut knows and does not know, the ledger itself, where it is, and clearing it.
+// 隱私與同步, the long page behind the room 設定: 時間花在哪裡與好友狀態 (FINAL.md §11.1), written where 喵撲貓窩 reads them;
+// Steam (achievements on open, §6.2); the phones' sync; and 隱私與帳本: what Meowpuut knows and does not know, the
+// ledger itself, where it is, and clearing it. The everyday settings are on the room's wall (rooms/house.ts).
 //
 // The first time each of the four 時間花在哪裡 switches is turned on, an explanation page says in plain words what it
 // does, with a preview of exactly what Steam friends would see (the backend's presence builder makes the lines).
 
-import { api, type Change, type CompanionPatch, type PreviewLine, type Switch, type TextSize, type TypingSeat } from "../api";
+import { api, type Change, type CompanionPatch, type PreviewLine, type Switch } from "../api";
 import { CAT } from "../art";
 import { iso } from "../dates";
 import { esc, fmt, t } from "../i18n";
@@ -29,7 +28,7 @@ const hhmm = (ms: number) => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-export function renderSettings(app: HTMLElement, params: URLSearchParams): void {
+export function renderPrivacy(app: HTMLElement, params: URLSearchParams): void {
   const win = store.info.platform === "windows";
   const view = store.settings;
   const st = view?.settings;
@@ -38,29 +37,6 @@ export function renderSettings(app: HTMLElement, params: URLSearchParams): void 
   const status = store.shareStatus;
   const steam = store.steam;
   const record = !!st?.activityStats;
-
-  const inputRow = win
-    ? row(
-        t("輸入方式", "输入方式"),
-        t("Windows 的鍵盤清單裡有兩個：喵撲注音、喵撲拼音。按 ⊞＋空白鍵換。這裡只決定首頁那把鍵盤畫哪一種。", "Windows 的键盘列表里有两个：喵扑注音、喵扑拼音。按 ⊞＋空格键换。这里只决定首页那把键盘画哪一种。"),
-        seg("heroLayout", [["zhuyin", t("注音（大千）", "注音（大千）")], ["pinyin", t("全鍵拼音", "全键拼音")]], store.companion.heroLayout),
-      )
-    : row(
-        t("輸入方式", "输入方式"),
-        st?.inputMode && !["zhuyin", "pinyin"].includes(st.inputMode) ? t(`現在是「${st.inputMode}」。`, `现在是「${st.inputMode}」。`) : t("桌面沒有九鍵：注音用大千排列。", "桌面没有九键：注音用大千排列。"),
-        seg("inputMode", [["zhuyin", t("注音（大千）", "注音（大千）")], ["pinyin", t("全鍵拼音", "全键拼音")]], st?.inputMode ?? ""),
-      );
-
-  // ---- 桌面貓 ----
-  const deskNote = [
-    t("米米莫和莫莫在桌面上（喵撲貓窩）。關掉，牠們回家，貓窩不畫任何東西。", "米米莫和莫莫在桌面上（喵扑猫窝）。关掉，它们回家，猫窝不画任何东西。"),
-    win ? t("Windows 上關掉時，貓窩不啟動。", "Windows 上关掉时，猫窝不启动。") : "",
-    !win && st && !st.catsOn ? t("輸入法選單裡「米米莫與莫莫」關著，桌面上也不會有貓。", "输入法菜单里「米米莫与莫莫」关着，桌面上也不会有猫。") : "",
-  ].filter(Boolean).join("");
-  const seatNote =
-    st?.typingSeat === "glass"
-      ? t("兩隻都坐在候選玻璃上，停手後才出門。", "两只都坐在候选玻璃上，停手后才出门。")
-      : t("莫莫坐在候選玻璃上，米米莫沿著你正在寫的視窗上緣陪你走。", "莫莫坐在候选玻璃上，米米莫沿着你正在写的窗口上缘陪你走。");
 
   // ---- 時間花在哪裡與好友狀態 ----
   const shareState = (() => {
@@ -160,21 +136,9 @@ export function renderSettings(app: HTMLElement, params: URLSearchParams): void 
 
   app.innerHTML = `
     <header class="page-hd">
-      <h1>${t("設定與關於", "设置与关于")}</h1>
-      <span class="mut">${t("Steam 版為獨立純桌面陪伴遊戲，零管理員權限、零全域鍵盤監聽。", "Steam 版为独立纯桌面陪伴游戏，零管理员权限、零全局键盘监听。")}</span>
+      <h1>${t("隱私與同步", "隐私与同步")}</h1>
     </header>
     ${store.error ? `<p class="warn">${esc(store.error)}</p>` : ""}
-    <section class="form" id="addon-info">
-      <h2>${t("站外桌面配件說明（選配）", "站外桌面配件说明（选配）")}</h2>
-      <p class="note">${t("Steam 版喵撲本身 100% 自足，不需安裝任何系統輸入法即可體驗全部玩法與全成就。若你另外使用開源免費的桌面輸入法配件（macOS Sill / Windows Porch），它會與本遊戲共用同一份本機帳本（PetJournal.bin），自動讓米米莫和莫莫聽懂你的日常中文字數。", "Steam 版喵扑本身 100% 自足，不需安装任何系统输入法即可体验全部玩法与全成就。若你另外使用开源免费的桌面输入法配件（macOS Sill / Windows Porch），它会与本游戏共用同一份本机账本（PetJournal.bin），自动让米米莫和莫莫听懂你的日常中文字数。")}</p>
-      ${inputRow}
-      <p class="store-at mut">${t("本機偏好存在", "本机偏好存在")} <code>${esc(view?.location ?? "")}</code></p>
-    </section>
-    <section class="form" id="desk">
-      <h2>${t("桌面貓", "桌面猫")}</h2>
-      ${row(t("桌面貓", "桌面猫"), deskNote, toggle("deskPets", !!st?.deskPets, !view))}
-      ${row(t("打字時", "打字时"), seatNote, seg("typingSeat", [["split", t("陪走", "陪走")], ["glass", t("都在玻璃上", "都在玻璃上")]], st?.typingSeat ?? "split", !view || !st?.deskPets), st?.deskPets ? "" : "off")}
-    </section>
     <section class="form" id="activity">
       <h2>${t("時間花在哪裡與好友狀態", "时间花在哪里与好友状态")}</h2>
       <p class="note">${t("Steam 版才有。下面的開關預設都關著；打開以前都會先說清楚。", "Steam 版才有。下面的开关默认都关着；打开以前都会先说清楚。")}</p>
@@ -329,14 +293,7 @@ export function renderSettings(app: HTMLElement, params: URLSearchParams): void 
       if (!b || b.disabled) return;
       const v = b.dataset.v!;
       const name = group.dataset.name!;
-      if (name === "heroLayout") {
-        store.companion = await api.updateCompanion({ heroLayout: v as "pinyin" | "zhuyin" });
-        nav.refresh();
-      } else if (name === "inputMode") await write({ key: "inputMode", value: v });
-      else if (name === "simplified") await write({ key: "simplified", value: v === "1" });
-      else if (name === "candidateTextSize") await write({ key: "candidateTextSize", value: v as TextSize });
-      else if (name === "typingSeat") await write({ key: "typingSeat", value: v as TypingSeat });
-      else if (name === "shareLimit") await patch({ shareLimit: v as "hour" | "today" | "untilOff" });
+      if (name === "shareLimit") await patch({ shareLimit: v as "hour" | "today" | "untilOff" });
     });
 
   const onToggle = (name: string, run: (on: boolean) => Promise<void>) =>
@@ -344,17 +301,6 @@ export function renderSettings(app: HTMLElement, params: URLSearchParams): void 
       const b = e.currentTarget as HTMLButtonElement;
       if (!b.disabled) void run(!b.classList.contains("on"));
     });
-  onToggle("mixJapanese", (on) => write({ key: "mixJapanese", value: on }));
-  onToggle("deskPets", async (on) => {
-    try {
-      await api.deskSetOut(on);
-      store.settings = await api.settings();
-      store.companion = await api.companion();
-    } catch (error) {
-      store.error = String(error);
-    }
-    await refresh();
-  });
   onToggle("record", (on) => (on ? turnOn("record", () => write({ key: "activityStats", value: true })) : write({ key: "activityStats", value: false })));
   onToggle("paused", (on) => write({ key: "activityPaused", value: on }));
   onToggle("share", (on) => (on ? turnOn("share", () => patch({ share: true })) : patch({ share: false })));

@@ -1,0 +1,227 @@
+/* The six rooms (house.ts): everything here is inside .house. The pictures behind are drawn by rooms.js. */
+
+/* ── the window: one picture of the room, the page's controls standing in it ── */
+.house { --paper: #ECE8DC; --paper2: #E0DBCC; --sheet: #F8F5EC; --ink: #1E1C1A; --mute: #605C54; --red: #C4402A; --redt: #A93520; --on: #FFFAF0; --rule: #A39E92; --wood: #E4CBAE; --px: "Meowpuut Pixel A", "PingFang TC", "Microsoft JhengHei UI", monospace; --ui: -apple-system, "Segoe UI Variable Text", "Segoe UI", "PingFang TC", "Microsoft JhengHei UI", sans-serif;
+  position: absolute; inset: 0; overflow: hidden; background: var(--paper); color: var(--ink); font: 400 12px/20px var(--px); -webkit-font-smoothing: none; font-synthesis: none; --box: 0 -2px 0 var(--ink), 0 2px 0 var(--ink), -2px 0 0 var(--ink), 2px 0 0 var(--ink); --blocks: repeating-linear-gradient(90deg, var(--red) 0 4px, transparent 4px 6px); user-select: none; outline: none; }
+.house.dark { --paper: #151413; --paper2: #2A2724; --sheet: #22201E; --ink: #E9E4D6; --mute: #ACA797; --red: #E2573A; --redt: #E8684C; --on: #151413; --rule: #57534B; }
+.house .art { position: absolute; left: 0; top: 0; display: block; image-rendering: pixelated; }
+.house .room { position: absolute; inset: 0; }
+.house.moving .room { text-shadow: 1px 0 color-mix(in srgb, var(--red) 45%, transparent), -1px 0 rgba(47,109,168,.4); }
+.house .room h1 { position: absolute; left: 24px; top: 48px; margin: 0; letter-spacing: 3px; font-weight: 400; pointer-events: none; }
+.house .page > * { position: absolute; }
+.house button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: inherit; cursor: pointer; }
+.house b { font-weight: 400; }
+
+/* words of another app, where the candidate window is shown at work, keep the system's face */
+.house .field, .house .stage2 > div, .house .glass > div:not(.gbar), .house .live { font-family: var(--ui); -webkit-font-smoothing: antialiased; }
+.house .px { font-family: var(--px); font-weight: 400; -webkit-font-smoothing: none; letter-spacing: 0; }
+.house .p12 { font-size: 12px; line-height: 20px; }
+.house .p24 { font-size: 24px; line-height: 32px; }
+.house .mute { color: var(--mute); }
+.house h2 { margin: 0; font-weight: 400; }
+.house :is(button, input, [tabindex]):focus { outline: none; }
+.house :is(button, input):focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+.house { --step: polygon(0 4px, 2px 4px, 2px 2px, 4px 2px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 2px, calc(100% - 2px) 2px, calc(100% - 2px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px), calc(100% - 2px) calc(100% - 2px), calc(100% - 4px) calc(100% - 2px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 2px), 2px calc(100% - 2px), 2px calc(100% - 4px), 0 calc(100% - 4px)); }
+
+/* 頁碼和房間名 */
+.house .lf { position: absolute; right: 24px; top: 20px; height: 28px; padding: 0 12px; display: flex; align-items: center; gap: 8px; background: var(--paper); color: var(--mute); box-shadow: 0 -2px 0 var(--rule), 0 2px 0 var(--rule), -2px 0 0 var(--rule), 2px 0 0 var(--rule); }
+.house .lf:hover { color: var(--ink); box-shadow: var(--box); }
+.house .tabs { white-space: nowrap; width: max-content; position: absolute; left: 50%; bottom: 16px; display: flex; background: var(--paper); border: 1px solid var(--ink); transform: translate(-50%, 72px); opacity: 0; transition: transform .16s, opacity .16s; pointer-events: none; }
+.house.menu .tabs, .house .tabs:focus-within { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+.house .tabs button { height: 40px; padding: 0 16px; display: flex; align-items: center; gap: 8px; position: relative; }
+.house .tabs .px { color: var(--mute); }
+.house .tabs button:hover { background: var(--paper2); }
+.house .tabs [aria-current] { color: var(--redt); }
+.house .tabs [aria-current]::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 4px; height: 2px; background: var(--red); }
+.house .edge { position: absolute; top: 30%; bottom: 26%; width: 24px; opacity: 0; }
+.house .edge.l { left: 0; }
+.house .edge.r { right: 0; }
+.house .edge:hover { opacity: 1; background: linear-gradient(90deg, var(--red) 0 2px, transparent 2px); }
+.house .edge.r:hover { background: linear-gradient(270deg, var(--red) 0 2px, transparent 2px); }
+.house .edge[hidden] { display: none; }
+
+/* 放在東西上的按鈕：滑鼠停著才出現四個角 */
+.house .spot { --c: var(--red); background: linear-gradient(var(--c), var(--c)) 0 0/8px 2px, linear-gradient(var(--c), var(--c)) 0 0/2px 8px, linear-gradient(var(--c), var(--c)) 100% 0/8px 2px, linear-gradient(var(--c), var(--c)) 100% 0/2px 8px, linear-gradient(var(--c), var(--c)) 0 100%/8px 2px, linear-gradient(var(--c), var(--c)) 0 100%/2px 8px, linear-gradient(var(--c), var(--c)) 100% 100%/8px 2px, linear-gradient(var(--c), var(--c)) 100% 100%/2px 8px; background-repeat: no-repeat; opacity: 0; }
+.house .spot:hover, .house .spot:focus-visible { opacity: 1; outline: none; }
+.house .spot.cat { background: none; }
+
+/* 一列：名稱在左，值在右 */
+.house .rw { display: flex; align-items: center; width: 100%; height: 44px; padding: 0 8px; gap: 12px; position: relative; }
+.house .rw > :first-child { white-space: nowrap; }
+.house .rw .val { margin-left: auto; display: flex; align-items: center; color: var(--mute); white-space: nowrap; }
+.house .mo { margin-left: 8px; font-size: 18px; line-height: 20px; color: var(--mute); }
+.house .rows > * + *::before, .house .summ .rw::before { content: ""; position: absolute; left: 8px; right: 8px; top: 0; border-top: 1px dashed var(--rule); }
+.house button.rw:hover, .house .rw.at { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.house .rw:active { transform: translateY(1px); }
+.house .swi { display: block; width: 36px; height: 20px; border: 2px solid var(--ink); position: relative; background: var(--sheet); transition: background-color 90ms; }
+.house .swi::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; background: var(--ink); transition: transform 90ms; }
+.house .swi.on { background: var(--red); }
+.house .swi.on::after { transform: translateX(16px); background: var(--on); }
+.house .sg { display: flex; gap: 4px; }
+.house .sg span { padding: 2px 10px; color: var(--mute); }
+.house .sg span:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.house .sg .on, .house .sg .on:hover { background: var(--ink); color: var(--paper); clip-path: var(--step); }
+.house .bt { border: 0; margin: 0 2px; background: var(--sheet); color: var(--ink); height: 28px; padding: 0 14px 2px; white-space: nowrap; --lo: var(--paper2); box-shadow: var(--box), inset 0 -3px 0 var(--lo); }
+.house .bt:hover { background: var(--paper2); --lo: var(--rule); }
+.house .bt.main { --lo: color-mix(in srgb, var(--red) 74%, #000); background: var(--red); color: var(--on); }
+.house .bt.main:hover { background: color-mix(in srgb, var(--red) 90%, #fff); }
+.house .bt:active { transform: translateY(2px); padding-bottom: 0; box-shadow: var(--box), inset 0 2px 0 var(--lo); }
+.house .bt.sm { height: 24px; padding: 0 10px 2px; margin-left: 12px; }
+
+/* 書房 */
+.house .scr { background: #FFFEFA; overflow: hidden; display: flex; flex-direction: column; }
+.house.dark .scr { background: #1D1B19; }
+.house .scr .sbar { flex: none; height: 28px; display: flex; align-items: center; gap: 4px; padding: 0 12px; background: var(--paper); border-bottom: 1px solid var(--rule); font-size: 12px; }
+.house .scr .sbar i { width: 6px; height: 6px; border-radius: 3px; background: var(--rule); }
+.house .scr .sbar span { margin-left: 8px; }
+.house .scr .sbar button { margin-left: auto; color: var(--redt); }
+.house .field { flex: 1; width: 100%; padding: 12px 16px; border: 0; background: none; color: inherit; font-size: 16px; line-height: 24px; resize: none; outline: none; caret-color: var(--red); user-select: text; }
+.house .field::placeholder { color: var(--mute); }
+.house .drawers .rw { height: 38px; margin-bottom: 3px; padding: 0 16px; }
+.house .drawers .rw .val { color: var(--ink); }
+.house .drawers .rw:hover { background: rgba(255,255,255,.22); }
+.house.dark .drawers .rw:hover { background: rgba(255,255,255,.06); }
+.house .rug { display: flex; justify-content: center; gap: 40px; align-items: center; }
+.house .rug button { display: flex; align-items: baseline; gap: 8px; }
+.house .rug button span:last-child { color: var(--mute); font-size: 12px; }
+.house .rug button:hover span:last-child { color: var(--redt); }
+
+/* 長路、小屋的木牌 */
+.house .rows { padding: 8px 12px; }
+.house .r-trip .page > .rows, .house .r-cats .page > .rows { padding: 10px 14px; }
+.house .card { width: 170px; background: var(--sheet); border: 1px solid var(--ink); z-index: 2; pointer-events: none; }
+
+/* 衣櫃 */
+
+/* 書架 */
+.house .shot { border: 6px solid #B98A5E; outline: 1px solid #6B4A30; box-shadow: 4px 4px 0 rgba(30,20,10,.28); overflow: hidden; }
+.house.dark .shot { border-color: #6B4F38; outline-color: #A07C5C; }
+.house .shot .ph, .house .shot .ph-img { position: absolute; inset: 0; height: auto !important; transform: none; box-shadow: none; padding: 0; }
+.house .shot:hover .ph-type { display: none; }
+.house .shot:hover .ph:has(.ph-type) img { display: block; }
+.house .bk { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 45%, #fff) 0 2px, transparent 2px), linear-gradient(transparent 10px, color-mix(in srgb, var(--c) 70%, #000) 10px 12px, transparent 12px), linear-gradient(0deg, transparent 10px, color-mix(in srgb, var(--c) 70%, #000) 10px 12px, transparent 12px), color-mix(in srgb, var(--c) 58%, var(--paper)); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 72%, #000); display: flex; align-items: center; justify-content: center; transition: transform 90ms; }
+.house .bk span { background: var(--sheet); color: var(--ink); width: 34px; text-align: center; }
+.house .bk:hover, .house .bk:focus-visible { transform: translateY(-8px); }
+.house .bk.nowr { transform: translateY(-6px); }
+.house .bk.nowr span { color: var(--redt); }
+.house .medal { text-align: center; font-size: 12px; line-height: 18px; }
+.house .medal img { display: block; width: 52px; height: 52px; margin: 0 auto 4px; image-rendering: pixelated; }
+.house .medal span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px; }
+.house .over { position: absolute; inset: 0; z-index: 5; --v: color-mix(in srgb, var(--paper) 84%, transparent); background: conic-gradient(var(--v) 25%, transparent 0 50%, var(--v) 0 75%, transparent 0) 0 0/4px 4px, color-mix(in srgb, var(--paper) 45%, transparent); display: flex; justify-content: center; align-items: center; }
+.house .held { background: var(--sheet); box-shadow: var(--box), 8px 8px 0 color-mix(in srgb, var(--ink) 22%, transparent); padding: 20px 24px; }
+.house .held ul { margin: 12px 0 20px; padding-left: 20px; line-height: 28px; }
+.house .held input { width: 100%; border: 0; border-bottom: 1px solid var(--ink); background: none; color: inherit; font: 16px/24px var(--ui); padding: 12px 16px; }
+.house .hits { padding: 8px; }
+.house .hits .rw { height: 36px; }
+.house .hits .rw:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.house .spread { display: grid; grid-template-columns: 448px 236px; gap: 0 40px; background: linear-gradient(90deg, transparent calc(448px + 44px - 10px), color-mix(in srgb, var(--ink) 12%, transparent) calc(448px + 44px), transparent calc(448px + 44px + 10px)), var(--sheet); }
+.house .mon { display: grid; grid-template-columns: repeat(7, 64px); text-align: center; }
+.house .day { height: 56px; position: relative; display: flex; align-items: center; justify-content: center; border-top: 1px dashed var(--rule); }
+.house .day small { position: absolute; left: 4px; top: 0; color: var(--mute); }
+.house .day:hover, .house .day:focus-visible { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.house .spread .rows { padding: 0; }
+.house .spread .rw { height: 40px; }
+.house .summ { margin-top: 32px; }
+
+/* 機房 */
+.house .seek { display: flex; align-items: center; justify-content: space-between; flex: none; width: 100%; height: 36px; line-height: 36px; border-bottom: 1px solid var(--ink); padding: 0 8px; color: var(--mute); margin-bottom: 12px; }
+.house .seek:hover { color: var(--ink); }
+.house .live { position: relative; height: 104px; border: 1px solid var(--ink); margin-bottom: 8px; padding: 10px 14px; overflow: hidden; font-size: 15px; }
+
+/* ── 衣帽間 ── */
+.house .r-closet .spot { opacity: 1; background: none; }
+.house .r-closet .spot:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.house .coat { transition: transform 120ms ease-out; transform-origin: 50% 4px; }
+.house .coat canvas { transition: filter 120ms; }
+.house .coat:hover, .house .coat:focus-visible { transform: translateY(5px) rotate(-2deg); z-index: 2; }
+.house .coat.on canvas { filter: drop-shadow(2px 0 0 var(--red)) drop-shadow(-2px 0 0 var(--red)) drop-shadow(0 2px 0 var(--red)); }
+.house .tagv { position: absolute; left: 50%; transform: translateX(-50%); writing-mode: vertical-rl; text-orientation: upright; padding: 5px 0; width: 20px; line-height: 20px; background: var(--sheet); color: var(--ink); box-shadow: 0 0 0 1px var(--ink); overflow: hidden; white-space: nowrap; }
+.house .coat.worn .tagv { background: var(--red); color: var(--on); box-shadow: 0 0 0 1px var(--red); }
+.house .plq { text-align: center; line-height: 18px !important; color: var(--ink); pointer-events: none; letter-spacing: 2px !important; }
+.house .under { text-align: center; line-height: 18px !important; color: var(--mute); pointer-events: none; }
+.house .pict { overflow: visible; }
+.house .pict canvas:first-child, .house .pict > :first-child { display: block; }
+.house .pict.on { box-shadow: 0 0 0 2px var(--red); }
+.house .pict:hover { box-shadow: 0 0 0 2px var(--ink); }
+.house .pict.on:hover { box-shadow: 0 0 0 2px var(--red); }
+.house .tagv svg { display: inline-block; width: 12px; height: 12px; vertical-align: middle; margin: 0 0 3px; }
+.house .glass { overflow: hidden; background: var(--sheet); box-shadow: 0 0 0 1px var(--ink); }
+.house .glass::after { content: ""; position: absolute; inset: 0 0 52px; background: linear-gradient(115deg, rgba(255,255,255,.14) 0 12%, transparent 12% 16%, rgba(255,255,255,.1) 16% 19%, transparent 19%); pointer-events: none; }
+.house .gbar { display: flex; align-items: center; gap: 12px; padding: 0 14px; border-top: 1px solid var(--ink); white-space: nowrap; }
+.house .gbar b { font-size: 24px; }
+.house .gbar .act { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.house .r-closet .drawers .rw { height: 34px; margin: 0; padding: 0 12px; white-space: nowrap; }
+.house .r-closet .drawers .rw:hover { background: rgba(255,255,255,.22); }
+.house.dark .r-closet .drawers .rw:hover { background: rgba(255,255,255,.07); }
+
+/* ── 機房 · 儀表板 ── */
+.house .panel { display: flex; flex-direction: column; overflow: hidden; }
+.house .ph0 { height: 28px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 34px 0 12px; }
+.house button.ph0:hover { color: var(--redt); }
+.house .ph0 .px { letter-spacing: 2px; }
+.house .ph0 .mo { margin: 0; }
+.house .pb { flex: 1; min-height: 0; padding: 6px 12px 4px; display: flex; flex-direction: column; justify-content: space-evenly; }
+.house .pr { display: flex; align-items: center; gap: 12px; min-height: 30px; white-space: nowrap; position: relative; }
+.house .pr > :last-child { margin-left: auto; }
+.house .pr .val { color: var(--mute); display: flex; align-items: center; }
+.house .panel .rw { height: 30px; padding: 0; }
+.house .panel .rw:hover { background: none; color: var(--redt); }
+.house .panel .sg span { padding: 2px 8px; }
+.house .p-look .live { flex: 1; min-height: 0; height: auto; margin: 4px 0 6px; }
+.house .segs { display: flex; justify-content: space-between; flex: none; }
+.house .segs .pr { gap: 6px; }
+.house .segs .sg { gap: 0; }
+.house .panel .seek { border: 1px solid var(--ink); margin: 0; justify-content: flex-start; gap: 12px; }
+
+/* ── 拿到面前的面板 ── */
+.house .held.large { position: relative; width: 640px; max-height: calc(100% - 72px); overflow: auto; scrollbar-width: none; padding: 24px 28px 28px; }
+.house .held.large:focus { outline: none; }
+.house .x { position: absolute; right: 10px; top: 8px; width: 36px; height: 36px; text-align: center; z-index: 2; color: var(--mute); }
+.house .x:hover { color: var(--redt); }
+.house .held h3 { margin: 18px 0 8px; font: 400 12px/16px var(--px); -webkit-font-smoothing: none; color: var(--mute); }
+.house .held .rows { padding: 0; margin-top: 12px; }
+.house .held .rows .rw, .house .held .rows .pr { height: 40px; padding: 0; }
+.house .held .rows > * + *::before { content: ""; position: absolute; left: 0; right: 0; top: 0; border-top: 1px dashed var(--rule); }
+.house .acts { display: flex; align-items: center; gap: 10px; margin-top: 14px; min-height: 28px; white-space: nowrap; }
+.house .held.large ul { margin: 6px 0 0; padding-left: 18px; line-height: 24px; list-style: square; }
+.house .held.large li::marker { color: var(--red); }
+.house .k-detail.large { width: 900px; padding: 0; display: grid; grid-template-columns: 560px 1fr; min-height: 400px; overflow: hidden; }
+.house .stage2 { display: grid; grid-template-rows: auto 1fr; position: relative; border-right: 1px solid var(--ink); }
+.house .stage2 > div { position: relative; overflow: hidden; font-size: 15px; }
+.house .stage2 > div > span:first-child { position: absolute; left: 24px; top: 12px; }
+.house .side { padding: 22px 24px; overflow: auto; scrollbar-width: none; }
+.house .live.tall { height: 190px; margin-top: 14px; }
+.house .k-look .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; }
+.house .k-look .cols > * { height: 38px; padding: 0; }
+
+/* a change of clothes: the coat swings on its hook and settles; the mirror turns to the skin with one glint */
+.house .coat.swing { animation: swing .9s cubic-bezier(.3,0,.4,1); }
+@keyframes swing { 0% { transform: rotate(-9deg); } 28% { transform: rotate(6deg); } 52% { transform: rotate(-3.4deg); } 75% { transform: rotate(1.4deg); } }
+.house .glass:is(.turnin, .see) > div { animation: turnin .16s ease-out; }
+@keyframes turnin { from { opacity: .25; } }
+.house .glass.turnin::before { content: ""; position: absolute; z-index: 2; inset: 0 auto 52px -40%; width: 34%; background: linear-gradient(105deg, transparent, rgba(255,255,255,.5) 45%, transparent); animation: glint .5s ease-out; pointer-events: none; }
+@keyframes glint { to { transform: translateX(440%); } }
+.house .pict { transition: transform 110ms ease-out; transform-origin: 50% -22px; }
+.house .pict:hover, .house .pict:focus-visible { transform: rotate(-1.2deg); }
+@media (prefers-reduced-motion: reduce) {
+  .house .coat.swing, .house .glass:is(.turnin, .see) > div { animation: none; }
+  .house .glass.turnin::before { display: none; }
+}
+
+/* what just happened, and the way back */
+.house .say { position: absolute; z-index: 7; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; height: 32px; padding: 0 14px; background: var(--ink); color: var(--paper); box-shadow: var(--box); animation: rise .14s ease-out; }
+@keyframes rise { from { transform: translate(-50%, 10px); opacity: 0; } }
+.house .say button { margin: 0 -14px 0 14px; padding: 0 14px; height: 32px; border-left: 2px dotted var(--mute); }
+.house .say button:hover { background: var(--red); color: var(--on); }
+.house .say i { font-style: normal; margin-left: 8px; opacity: .65; }
+.house .typed { border-bottom: 1.5px solid; }
+.house .glass .typed { position: absolute; }
+.house .cap { display: flex; justify-content: space-between; align-items: center; padding: 0 8px; }
+.house .none { display: flex; justify-content: center; align-items: center; color: var(--mute); }
+.house .label { display: flex; align-items: center; justify-content: center; }
+.house .label span { background: var(--sheet); color: var(--ink); padding: 2px 14px; box-shadow: 0 0 0 1px var(--ink); letter-spacing: 2px; }
+.house .label:hover span { background: var(--red); color: var(--on); }
+.house .spread { position: relative; }
+.house .pr[tabindex]:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.house .page > .rows .pr { height: 44px; padding: 0 8px; }
+.house .page > .rows .pr::before { left: 8px; right: 8px; }

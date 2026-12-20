@@ -12,7 +12,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "Companion.json";
-pub const SKINS: [&str; 5] = ["daily", "classic", "pixel", "centenary", "glyph"];
+/// What the closet holds: 日常玻璃 and 字景, the two the input methods can draw.
+pub const SKINS: [&str; 2] = ["daily", "glyph"];
 /// The switches whose first turn-on shows the explanation page.
 pub const EXPLAINED: [&str; 5] = ["record", "share", "app", "track", "cloud"];
 /// 「1 小時」.
@@ -73,11 +74,8 @@ pub struct Progress {
 #[serde(rename_all = "camelCase", default)]
 pub struct CompanionState {
     pub first_run_done: bool,
-    /// The skin the pages and the home keyboard wear (`daily` = 日常玻璃, the default).
+    /// The skin the candidate window wears (the pages are always the rooms).
     pub skin: String,
-    /// Windows: the text service has both keyboards, so the home keyboard asks which one to draw. Unused on macOS,
-    /// where `inputMode` in settings.json decides.
-    pub hero_layout: String,
     /// Steam Cloud: off by default (FINAL.md §6.4). On: this computer's ledger is copied into the cloud as
     /// `ledger-<install id>.bin` and the other computers' are merged in on open ([`crate::cloud`]).
     pub cloud_opt_in: bool,
@@ -108,7 +106,6 @@ impl Default for CompanionState {
         Self {
             first_run_done: false,
             skin: "glyph".to_owned(),
-            hero_layout: "pinyin".to_owned(),
             cloud_opt_in: false,
             install_id: String::new(),
             cloud_delete_pending: false,
@@ -130,7 +127,6 @@ impl Default for CompanionState {
 pub struct Patch {
     pub first_run_done: Option<bool>,
     pub skin: Option<String>,
-    pub hero_layout: Option<String>,
     pub cloud_opt_in: Option<bool>,
     pub cats_out: Option<bool>,
     pub achievements_on: Option<bool>,
@@ -164,9 +160,6 @@ impl CompanionState {
         }
         if let Some(v) = patch.skin.as_deref().filter(|v| SKINS.contains(v)) {
             self.skin = v.to_owned();
-        }
-        if let Some(v) = patch.hero_layout.as_deref().filter(|v| ["pinyin", "zhuyin"].contains(v)) {
-            self.hero_layout = v.to_owned();
         }
         if let Some(v) = patch.cloud_opt_in {
             if v && !self.cloud_opt_in {
@@ -222,10 +215,9 @@ impl Companion {
         let bytes = files::read_limited(&self.file, 65_536)?;
         let mut state: CompanionState = serde_json::from_slice(&bytes).unwrap_or_default();
         if !SKINS.contains(&state.skin.as_str()) {
-            state.skin = CompanionState::default().skin;
-        }
-        if !["pinyin", "zhuyin"].contains(&state.hero_layout.as_str()) {
-            state.hero_layout = CompanionState::default().hero_layout;
+            // The earlier closet's other skins dressed only the pages; the candidate window under them was the glass.
+            let glass = ["classic", "pixel", "centenary"].contains(&state.skin.as_str());
+            state.skin = if glass { "daily".to_owned() } else { CompanionState::default().skin };
         }
         state.explained.retain(|e| EXPLAINED.contains(&e.as_str()));
         if !state.install_id.is_empty() && !crate::cloud::valid_install_id(&state.install_id) {
@@ -270,6 +262,10 @@ mod tests {
         let old = c.read().unwrap();
         assert!(old.first_run_done && old.achievements_on && !old.share.on);
         assert_eq!(old.skin, "glyph");
+        for (stored, worn) in [("centenary", "daily"), ("daily", "daily"), ("nonsense", "glyph")] {
+            std::fs::write(tmp.path().join(FILE_NAME), format!(r#"{{"skin":"{stored}"}}"#)).unwrap();
+            assert_eq!(c.read().unwrap().skin, worn);
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import AppKit
 
 // The word-count ledger of this Mac, shared in shape with iOS and Android
-// (Engine/crates/meowpuut-pets, `mp_pets_*`; the same file as iOS' PetJournal).
+// (Engine/closed/crates/meowpuut-pets, `mp_pets_*`; the same file as iOS' PetJournal).
 // It keeps numbers only: how many characters were committed, which local days
 // had typing, a size band per day, which cats were around, the part of the
 // day and where 字景's journey had got to that day (a 4-bit place, worked out

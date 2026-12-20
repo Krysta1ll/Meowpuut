@@ -63,9 +63,6 @@ export function canvasOf(p: Picture, cls = ""): HTMLCanvasElement {
   return cv;
 }
 
-/** `#RRGGBB` tokens of a paper skin in the order the engine wants. */
-export const paperList = (t: { paper: string; paper2: string; ink: string; mute: string; accent: string }): string[] => [t.paper, t.paper2, t.ink, t.mute, t.accent];
-
 export const reducedMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Development only: measurements to the terminal (MEOWPUUT_START=journey?bench=1). */

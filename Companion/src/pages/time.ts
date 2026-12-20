@@ -42,7 +42,6 @@ export function renderTime(app: HTMLElement, params: URLSearchParams): () => voi
     const v = page.view;
     const head = `
       <header class="page-hd time-hd">
-        <button class="crumb" data-go="journey">‹ ${t("行旅", "行旅")}</button>
         <h1>${t("時間花在哪裡", "时间花在哪里")}</h1>
         ${page.recording ? `<span class="chip${page.paused ? " paused" : ""}">${page.paused ? t("暫停中", "暂停中") : t("記錄中", "记录中")}</span>` : ""}
       </header>`;
@@ -95,7 +94,7 @@ export function renderTime(app: HTMLElement, params: URLSearchParams): () => voi
       </div>
       <footer class="tfoot mut">
         <span>Activity.bin · ${t(`${v.daysKept} 天`, `${v.daysKept} 天`)} · ${fmt(v.fileBytes)} / ${fmt(v.stateBytes)} bytes${v.keepDays ? t(` · 只留近 ${v.keepDays} 天`, ` · 只留近 ${v.keepDays} 天`) : ""}</span>
-        <button class="linkish" data-go="settings?at=activity">${t("暫停、不記錄的 App、清除 ›", "暂停、不记录的 App、清除 ›")}</button>
+        <button class="linkish" data-go="privacy?at=activity">${t("暫停、不記錄的 App、清除 ›", "暂停、不记录的 App、清除 ›")}</button>
       </footer>`;
     wire();
   };
@@ -156,7 +155,7 @@ function empty(daysKept: number): string {
         <div><h3>${t("不記的", "不记的")}</h3><ul>${not.map((k) => `<li>${t(...k)}</li>`).join("")}</ul></div>
       </div>
       <p class="mut">${t("預設關著。這些數字只在這台電腦上；好友看不到，除非你另外打開「讓 Steam 好友看到我在做什麼」。", "默认关着。这些数字只在这台电脑上；好友看不到，除非你另外打开「让 Steam 好友看到我在做什么」。")}</p>
-      <div class="btns"><button class="btn" data-go="settings?at=activity">${t("去打開", "去打开")}</button></div>
+      <div class="btns"><button class="btn" data-go="privacy?at=activity">${t("去打開", "去打开")}</button></div>
       ${daysKept > 0 ? `<p class="mut small">${t(`之前記下的 ${daysKept} 天還在；要清除，到鍵盤設定的「時間花在哪裡」。`, `之前记下的 ${daysKept} 天还在；要清除，到键盘设置的「时间花在哪里」。`)}</p>` : ""}
     </section>`;
 }

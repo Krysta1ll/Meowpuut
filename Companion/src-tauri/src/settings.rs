@@ -36,6 +36,10 @@ use std::sync::Mutex;
 
 pub const PALETTES: [&str; 6] = ["rose", "ocean", "sage", "lavender", "amber", "graphite"];
 pub const SHAPES: [&str; 3] = ["capsule", "wave", "cloud"];
+/// 明暗 (`candidateTone`).
+pub const TONES: [&str; 3] = ["system", "light", "dark"];
+/// Candidates in the closed row (`candidateCount` / `CandidateCount`); anything else reads as 7.
+pub const COUNTS: [u32; 3] = [5, 7, 9];
 const INPUT_MODES: [&str; 2] = ["zhuyin", "pinyin"];
 /// `MP_ACTIVITY_MAX_RULES`: the desk takes at most this many hidden apps.
 pub const MAX_HIDDEN: usize = 256;
@@ -208,6 +212,28 @@ impl TextSize {
     }
 }
 
+/// Which way the closed candidate row runs (`candidateDirection` / `CandidateDirection` 0|1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    #[default]
+    Row,
+    Column,
+}
+
+/// 字景's candidates in the system face or in pixels (`candidateFace` / `CandidateFace` 0|1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Face {
+    #[default]
+    Clear,
+    Pixel,
+}
+
+fn count_or_default(value: Option<u64>) -> u32 {
+    COUNTS.into_iter().find(|c| Some(u64::from(*c)) == value).unwrap_or(7)
+}
+
 /// What the pages show. `None` means this platform's input method has no such setting (yet).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -219,6 +245,17 @@ pub struct Settings {
     pub candidate_text_size: TextSize,
     /// Which candidate window is drawn (`candidateSkin` / `CandidateSkin`).
     pub candidate_skin: CandidateSkin,
+    pub candidate_count: u32,
+    pub candidate_direction: Direction,
+    pub candidate_face: Face,
+    /// 字景: the place at the right end.
+    pub candidate_picture: bool,
+    /// 中 or 英 by the caret when they change places.
+    pub mode_hint: bool,
+    /// 明暗; Windows follows the system.
+    pub tone: Option<String>,
+    /// 節日裝扮 of the glass; Windows has no switch.
+    pub festival_outfits: Option<bool>,
     /// 日常玻璃's colour family (`candidatePalette`).
     pub palette: Option<String>,
     /// 日常玻璃's shape (`glassShape`).
@@ -245,6 +282,13 @@ pub enum Change {
     Simplified(bool),
     MixJapanese(bool),
     CandidateTextSize(TextSize),
+    CandidateCount(u32),
+    CandidateDirection(Direction),
+    CandidateFace(Face),
+    CandidatePicture(bool),
+    ModeHint(bool),
+    Tone(String),
+    FestivalOutfits(bool),
     Palette(String),
     GlassShape(String),
     DeskPets(bool),
@@ -312,6 +356,14 @@ fn check(value: &str, allowed: &[&str]) -> Result<(), SettingsError> {
     }
 }
 
+fn check_count(count: u32) -> Result<(), SettingsError> {
+    if COUNTS.contains(&count) {
+        Ok(())
+    } else {
+        Err(SettingsError::Invalid(count.to_string()))
+    }
+}
+
 // ---- macOS: settings.json ------------------------------------------------------------------------------------------
 
 pub struct MacSettings {
@@ -358,6 +410,13 @@ impl MacSettings {
             mix_japanese: flag("mixJapanese").unwrap_or(false),
             candidate_text_size: string("candidateTextSize").and_then(TextSize::from_key).unwrap_or_default(),
             candidate_skin: string("candidateSkin").map(CandidateSkin::from_key).unwrap_or_default(),
+            candidate_count: count_or_default(values.get("candidateCount").and_then(Value::as_u64)),
+            candidate_direction: if string("candidateDirection") == Some("column") { Direction::Column } else { Direction::Row },
+            candidate_face: if string("candidateFace") == Some("pixel") { Face::Pixel } else { Face::Clear },
+            candidate_picture: flag("candidatePicture").unwrap_or(true),
+            mode_hint: flag("modeHint").unwrap_or(true),
+            tone: Some(pick("candidateTone", &TONES, "system")),
+            festival_outfits: Some(flag("festivalOutfits").unwrap_or(true)),
             palette: Some(pick("candidatePalette", &PALETTES, "rose")),
             glass_shape: Some(pick("glassShape", &SHAPES, "capsule")),
             desk_pets: flag("deskPets").unwrap_or(true),
@@ -384,6 +443,19 @@ impl MacSettings {
             Change::Simplified(on) => ("simplified", Value::from(*on)),
             Change::MixJapanese(on) => ("mixJapanese", Value::from(*on)),
             Change::CandidateTextSize(size) => ("candidateTextSize", Value::from(size.key())),
+            Change::CandidateCount(count) => {
+                check_count(*count)?;
+                ("candidateCount", Value::from(*count))
+            }
+            Change::CandidateDirection(way) => ("candidateDirection", serde_json::to_value(way).map_err(io::Error::other)?),
+            Change::CandidateFace(face) => ("candidateFace", serde_json::to_value(face).map_err(io::Error::other)?),
+            Change::CandidatePicture(on) => ("candidatePicture", Value::from(*on)),
+            Change::ModeHint(on) => ("modeHint", Value::from(*on)),
+            Change::Tone(tone) => {
+                check(tone, &TONES)?;
+                ("candidateTone", Value::from(tone.as_str()))
+            }
+            Change::FestivalOutfits(on) => ("festivalOutfits", Value::from(*on)),
             Change::Palette(palette) => {
                 check(palette, &PALETTES)?;
                 ("candidatePalette", Value::from(palette.as_str()))
@@ -508,6 +580,13 @@ impl<R: Registry> SettingsStore for WindowsSettings<R> {
             mix_japanese: r.get_dword("MixedJapanese")?.is_some_and(|v| v != 0),
             candidate_text_size: r.get_dword("CandidateTextSize")?.map_or(TextSize::Standard, TextSize::from_dword),
             candidate_skin: r.get_dword("CandidateSkin")?.map(CandidateSkin::from_dword).unwrap_or_default(),
+            candidate_count: count_or_default(r.get_dword("CandidateCount")?.map(u64::from)),
+            candidate_direction: if r.get_dword("CandidateDirection")? == Some(1) { Direction::Column } else { Direction::Row },
+            candidate_face: if r.get_dword("CandidateFace")? == Some(1) { Face::Pixel } else { Face::Clear },
+            candidate_picture: r.get_dword("CandidatePicture")?.is_none_or(|v| v != 0),
+            mode_hint: r.get_dword("ModeHint")?.is_none_or(|v| v != 0),
+            tone: None,
+            festival_outfits: None,
             palette: None,
             glass_shape: None,
             desk_pets: r.get_dword("DeskPets")?.is_none_or(|v| v != 0),
@@ -532,6 +611,16 @@ impl<R: Registry> SettingsStore for WindowsSettings<R> {
             Change::ActivityHidden(ids) => r.set_strings("ActivityHidden", &clean_hidden(ids))?,
             Change::ActivityShareAppName(on) => r.set_dword("ActivityShareAppName", u32::from(*on))?,
             Change::CandidateSkin(skin) => r.set_dword("CandidateSkin", skin.dword())?,
+            Change::CandidateCount(count) => {
+                check_count(*count)?;
+                r.set_dword("CandidateCount", *count)?;
+            }
+            Change::CandidateDirection(way) => r.set_dword("CandidateDirection", u32::from(*way == Direction::Column))?,
+            Change::CandidateFace(face) => r.set_dword("CandidateFace", u32::from(*face == Face::Pixel))?,
+            Change::CandidatePicture(on) => r.set_dword("CandidatePicture", u32::from(*on))?,
+            Change::ModeHint(on) => r.set_dword("ModeHint", u32::from(*on))?,
+            Change::Tone(_) => return Err(SettingsError::Unsupported("light and dark")),
+            Change::FestivalOutfits(_) => return Err(SettingsError::Unsupported("the festival outfits")),
             Change::InputMode(_) => return Err(SettingsError::Unsupported("the input mode")),
             Change::Palette(_) => return Err(SettingsError::Unsupported("the colour family")),
             Change::GlassShape(_) => return Err(SettingsError::Unsupported("the glass shape")),
@@ -718,6 +807,28 @@ mod tests {
             store.write(&Change::Simplified(false)).unwrap();
             assert!(!store.read().unwrap().simplified);
         }
+    }
+
+    #[test]
+    fn every_store_keeps_the_candidate_windows_settings() {
+        let tmp = tempfile::tempdir().unwrap();
+        for store in stores(tmp.path()) {
+            let s = store.read().unwrap();
+            assert_eq!((s.candidate_count, s.candidate_direction, s.candidate_face), (7, Direction::Row, Face::Clear));
+            assert!(s.candidate_picture && s.mode_hint);
+            store.write(&Change::CandidateCount(9)).unwrap();
+            store.write(&Change::CandidateDirection(Direction::Column)).unwrap();
+            store.write(&Change::CandidateFace(Face::Pixel)).unwrap();
+            store.write(&Change::CandidatePicture(false)).unwrap();
+            let s = store.write(&Change::ModeHint(false)).unwrap();
+            assert_eq!((s.candidate_count, s.candidate_direction, s.candidate_face), (9, Direction::Column, Face::Pixel));
+            assert!(!s.candidate_picture && !s.mode_hint);
+            assert!(matches!(store.write(&Change::CandidateCount(6)), Err(SettingsError::Invalid(_))));
+        }
+        // The spellings Sources/Engine.swift reads.
+        let root: Value = serde_json::from_slice(&std::fs::read(tmp.path().join(MacSettings::FILE)).unwrap()).unwrap();
+        let v = &root["settings"];
+        assert_eq!((v["candidateCount"].as_u64(), v["candidateDirection"].as_str(), v["candidateFace"].as_str()), (Some(9), Some("column"), Some("pixel")));
     }
 
     #[test]
@@ -934,14 +1045,16 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         for store in stores(tmp.path()) {
             assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glyph, "{:?}: 字景 is the default", store.platform());
-            // Wearing 字景 writes once; the same skin again writes nothing.
-            assert!(sync_candidate_skin(store.as_ref(), "glyph").unwrap());
-            assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glyph);
+            // Wearing the default writes nothing.
             assert!(!sync_candidate_skin(store.as_ref(), "glyph").unwrap());
-            // Any other skin puts the glass back.
+            // Any other skin puts the glass on, once.
             assert!(sync_candidate_skin(store.as_ref(), "pixel").unwrap());
             assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glass);
             assert!(!sync_candidate_skin(store.as_ref(), "daily").unwrap());
+            // And 字景 comes back, once.
+            assert!(sync_candidate_skin(store.as_ref(), "glyph").unwrap());
+            assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glyph);
+            assert!(!sync_candidate_skin(store.as_ref(), "glyph").unwrap());
             // The other settings are untouched.
             assert!(!store.read().unwrap().simplified);
         }

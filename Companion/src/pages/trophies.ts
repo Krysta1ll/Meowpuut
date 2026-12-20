@@ -3,7 +3,6 @@
 
 import { api, type AchievementCatalogItem, type AchievementTier } from "../api";
 import { esc, t, tt } from "../i18n";
-import { nav } from "../nav";
 
 type Filter = "all" | "unlocked" | "locked" | "hard" | "hidden";
 
@@ -14,7 +13,7 @@ const ICON_ASSETS = import.meta.glob<string>("../assets/achievements/*.png", {
   import: "default",
 });
 
-function resolveIcon(item: AchievementCatalogItem): string | null {
+export function resolveIcon(item: AchievementCatalogItem): string | null {
   const num = String(item.index).padStart(2, "0");
   const stateA = item.unlocked ? "unlocked" : "locked";
   const stateB = item.unlocked ? "on" : "off";
@@ -135,7 +134,6 @@ export function renderTrophies(app: HTMLElement): void {
           <h1>${t("成就牆", "成就墙")}</h1>
           <span class="mut">${t("80 枚 Steam 像素貼紙成就 + 2 枚本機限定成就。不催你、不過期，純遊戲也能 100% 全部解鎖。", "80 枚 Steam 像素贴纸成就 + 2 枚本机限定成就。不催你、不过期，纯游戏也能 100% 全部解锁。")}</span>
         </div>
-        <button class="btn" data-go-lounge>${t("🐱 回小貓客廳", "🐱 回小猫客厅")}</button>
       </header>
 
       <section class="tr-overview">
@@ -167,7 +165,6 @@ export function renderTrophies(app: HTMLElement): void {
       </section>
     `;
 
-    app.querySelector<HTMLElement>("[data-go-lounge]")?.addEventListener("click", () => nav.go("lounge"));
     for (const btn of app.querySelectorAll<HTMLButtonElement>("[data-filter]")) {
       btn.addEventListener("click", () => {
         filter = btn.dataset.filter as Filter;

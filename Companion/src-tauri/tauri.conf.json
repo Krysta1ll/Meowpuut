@@ -16,10 +16,10 @@
       {
         "label": "main",
         "title": "喵撲",
-        "width": 1000,
-        "height": 760,
-        "minWidth": 900,
-        "minHeight": 640,
+        "width": 1120,
+        "height": 720,
+        "minWidth": 1000,
+        "minHeight": 660,
         "center": true,
         "resizable": true,
         "visible": true
@@ -35,7 +35,7 @@
     "category": "Utility",
     "copyright": "© 2026 Krystal. Code: MIT License. Cat artwork, names and logo: all rights reserved.",
     "shortDescription": "喵撲的陪伴 App",
-    "longDescription": "喵撲 Meowpuut 的陪伴 App：你手下那把鍵盤、行旅、鍵盤衣櫥、爪印本與鍵盤設定。打開才存在，關窗就結束。",
+    "longDescription": "喵撲 Meowpuut 的陪伴 App：試打、行旅、衣櫥、書架、小貓與設定。打開才存在，關窗就結束。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

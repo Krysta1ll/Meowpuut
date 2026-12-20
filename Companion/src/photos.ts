@@ -2,16 +2,14 @@
 // (src-tauri/src/photos.rs); the page only asks for today's list (cache only, instant), shows each photo as its bytes
 // arrive, and is told when a new manifest was cached. Nothing here waits for the network.
 //
-// Paper skins: the photo itself on A's photo-paper white border, a little turned. 字景: first the photo as type dots, then
-// the photo on a click (the engine's `page::photo_type`; see the marked hook in `figure`). Until that exists the 字景
-// skin shows the photo itself in a plain ink frame, which is what it will turn into on the click.
+// A photo first stands as type (the engine's `page::photo_type`, see `setInType`); a click shows the photo itself.
 
 import { invoke } from "@tauri-apps/api/core";
 import { api, type PhotoInfo } from "./api";
 import { esc, t } from "./i18n";
 import { canvasOf, kOf, pointCss, unpack } from "./glyph";
-import { SKINS, isDark } from "./skins";
-import { store, today } from "./store";
+import { isDark } from "./skins";
+import { today } from "./store";
 
 const urls = new Map<string, Promise<string | null>>();
 
@@ -49,21 +47,11 @@ export async function todaysPhotos() {
   return api.photosToday(today());
 }
 
-/** A turn of a degree or two that is the same for the same photo every time. */
-const turn = (file: string): number => {
-  let h = 0;
-  for (const c of file) h = (h * 31 + c.charCodeAt(0)) | 0;
-  return [-1.6, 1.1, -0.7, 1.5, -1.2, 0.8][Math.abs(h) % 6];
-};
-
 /** One photo as HTML (the image is filled in by `fill`). `height`: the row's height in px (the image covers it), or 0 for
  *  the photo's own shape. */
 export function figure(p: PhotoInfo, height = 0): string {
-  const glyph = SKINS[store.companion.skin].world === "glyph";
   const shape = height ? `height:${height}px` : `aspect-ratio:${p.width}/${p.height}`;
-  // Under 字景 the first picture is the photo as type (the engine's `page::photo_type`, see `setInType`); a click then shows
-  // the photo itself.
-  return `<figure class="ph${glyph ? " glyph" : ""}" data-file="${esc(p.file)}" style="${glyph ? "" : `--turn:${turn(p.file)}deg`}" tabindex="0" role="button" aria-label="${esc(titleOf(p))}">
+  return `<figure class="ph glyph" data-file="${esc(p.file)}" tabindex="0" role="button" aria-label="${esc(titleOf(p))}">
     <div class="ph-img" style="${shape}"><img alt="" decoding="async" hidden></div>
     ${height ? "" : `<figcaption>${esc(titleOf(p))}${monthText(p) ? ` · ${esc(monthText(p)!)}` : ""}</figcaption>`}
   </figure>`;
@@ -78,8 +66,7 @@ export function fill(root: HTMLElement, scrollRoot: Element | null = null): () =
     if (url) {
       img.src = url;
       fig.classList.add("loaded");
-      if (fig.classList.contains("glyph")) await setInType(fig, img);
-      else img.hidden = false;
+      await setInType(fig, img);
     } else fig.classList.add("failed");
   };
   const io = new IntersectionObserver(
@@ -111,7 +98,7 @@ export const waiting = (haveManifest: boolean): string =>
 export function lightbox(p: PhotoInfo): void {
   const layer = document.createElement("div");
   layer.className = "lightbox";
-  layer.innerHTML = `<figure class="ph big${SKINS[store.companion.skin].world === "glyph" ? " glyph shown" : ""}" style="--turn:0deg"><div class="ph-img"><img alt="" hidden></div><figcaption>${esc(titleOf(p))}${monthText(p) ? ` · ${esc(monthText(p)!)}` : ""}</figcaption></figure>`;
+  layer.innerHTML = `<figure class="ph big glyph shown"><div class="ph-img"><img alt="" hidden></div><figcaption>${esc(titleOf(p))}${monthText(p) ? ` · ${esc(monthText(p)!)}` : ""}</figcaption></figure>`;
   document.body.append(layer);
   const close = () => {
     layer.remove();
@@ -135,7 +122,7 @@ export function lightbox(p: PhotoInfo): void {
   });
 }
 
-/** 字景: the photo set in type, in place of the photo until it is clicked (`.shown`). The page decodes the photo and sends
+/** The photo set in type, in place of the photo until it is clicked (`.shown`). The page decodes the photo and sends
  *  it small (at most 256 px on its long side) as raw RGBA; the engine sets it in type for the box it stands in. Without
  *  the engine (a browser preview) or when it fails, the photo itself is shown. */
 async function setInType(fig: HTMLElement, img: HTMLImageElement): Promise<void> {

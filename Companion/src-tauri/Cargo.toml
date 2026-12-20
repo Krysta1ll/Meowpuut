@@ -28,10 +28,10 @@ sys-locale = "0.3"
 # The local day and minute for the share time limit ("today") and the presence clock; already in Tauri's tree.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # The ledger rules (codec, book, merge) and the achievement table.
-meowpuut-pets = { path = "../../Engine/crates/meowpuut-pets" }
+meowpuut-pets = { path = "../../Engine/closed/crates/meowpuut-pets" }
 # 時間花在哪裡: Activity.bin's codec and the Steam friends status line (FINAL.md §11).
-meowpuut-activity = { path = "../../Engine/crates/meowpuut-activity" }
-# 字景, the landscape in type: the journey scroll, the lead's pictures, the home keyboard and the first run's pictures
+meowpuut-activity = { path = "../../Engine/closed/crates/meowpuut-activity" }
+# 字景, the landscape in type: the journey scroll, the rooms' small pictures and the first run's pictures
 # (glyph.rs). No dependencies of its own.
 meowpuut-glyph = { path = "../../Engine/crates/meowpuut-glyph" }
 # 生活照 (photos.rs): plain GETs of the phones' public photo bucket. Blocking and small (no async runtime of its own);

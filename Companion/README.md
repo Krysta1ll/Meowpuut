@@ -1,10 +1,10 @@
 # 喵撲陪伴 App（Companion）
 
-Steam 在 macOS 與 Windows 上啟動的那個程式：首頁那把真鍵盤、行旅（含「時間花在哪裡」）、鍵盤衣櫥、爪印本、鍵盤設定（含桌面貓、時間花在哪裡與好友狀態），加上第一次開啟的七步。設計以 `design-preview/pc/FINAL.md` 為準（§2 每一頁、§5 第一次開啟、§6 Steam、§7 架構、§8 隱私、§10 決定、§11 時間花在哪裡與好友狀態）。
+Steam 在 macOS 與 Windows 上啟動的那個程式：六個並排的房間（首頁、行旅、衣櫥、書架、小貓、設定），沒有側邊選單；長頁面（長卷、爪印本、生活照、成就、客廳、時間花在哪裡、隱私與同步、第一次開啟）從房間打開，按 Esc 或左上的返回鈕回去。畫面以 `design-preview/desktop-2027/電腦版外觀說明.md` 與 `design-preview/app-2027/`（較新的為準）為準；Steam、架構與隱私照 `design-preview/pc/FINAL.md`（§5 第一次開啟、§6 Steam、§7 架構、§8 隱私、§11 時間花在哪裡與好友狀態）。
 
 這是 **Tauri 2 薄視圖**（FINAL §7.1）：打開視窗才存在，關掉視窗程式就結束；不裝任何全域鉤子。它讀輸入法寫的字數帳本與貓窩寫的時間帳本、讀寫幾個輸入法與貓窩的設定，和自己的一個小檔案。它是**唯一**和 Steam 說話的喵撲程序（`steam` 功能，預設不編進來）：開窗時結算一次成就；使用者自己打開「讓 Steam 好友看到我在做什麼」時，分享期間可以沒有視窗、只留一個選單列／通知區域的小圖示繼續跑（§11.2），時間到或按「停止分享」就清掉那一行並結束。
 
-字景的畫（行旅的長卷、引首、首頁那把鍵盤、第一次開啟每一步）由 Rust 字景引擎 `meowpuut-glyph` 畫，見「字景的畫」。
+行旅的長卷、引首、候選窗的風景、第一次開啟每一步由 Rust 字景引擎 `meowpuut-glyph` 畫，見「字景的畫」。六個房間的背景是頁面自己畫的像素圖（`src/rooms/rooms.js`），按鈕與文字是真的 DOM。
 
 ## 怎麼跑
 
@@ -34,7 +34,7 @@ MEOWPUUT_DATA_DIR=/tmp/meowpuut-sample npm run tauri dev
 | `MEOWPUUT_PLATFORM=mac\|windows` | 照另一個平台的規則畫（鍵盤、快捷鍵、設定）。在 Mac 上預覽 Windows 版時，設定一律寫進資料夾裡的替身檔。 |
 | `MEOWPUUT_THEME=light\|dark` | 不改系統外觀，直接看淺色或深色。 |
 | `MEOWPUUT_SCRIPT=hant\|hans` | 不改系統語言，直接看繁體或簡體。 |
-| `MEOWPUUT_START` | 從某一頁開始，例如 `book`、`journey?lens=month`、`settings?at=privacy`、`home?hold=1`（⌘ 地圖）、`home?post=xl`（路牌）、`setup?step=3`，以及（預覽與截圖用）`journey?lens=day&at=lead&pos=…&day=…`、`journey?pick=從-到&shoot=1`（框一段並按「存成長條」）、`journey?bench=1`（捲 8 秒，量幀時間與圖塊延遲，debug 建置印到 stderr）、`home?key=KeyM,KeyE`（這幾個鍵按著）、任何一頁加 `&dpr=1`（在 2× 螢幕上照 1× 畫，k = 1）。 |
+| `MEOWPUUT_START` | 從某一頁開始，例如 `book`、`journey?lens=month`、`closet`、`settings`、`privacy?at=steam`、`setup?step=3`，以及（預覽與截圖用）`journey?lens=day&at=lead&pos=…&day=…`、`journey?pick=從-到&shoot=1`（框一段並按「存成長條」）、`journey?bench=1`（捲 8 秒，量幀時間與圖塊延遲，debug 建置印到 stderr）、任何一頁加 `&dpr=1`（在 2× 螢幕上照 1× 畫，k = 1）。 |
 | `MEOWPUUT_CAPTURE`（需 `devcapture` 功能） | 見「截圖」。 |
 | `MEOWPUUT_WINDOW=3440x1440` | 開窗就是這個（邏輯）大小，看帶魚屏；螢幕放不下時會被系統縮小。 |
 | `MEOWPUUT_SHARE_DIR`（只有 debug 建置） | 「截一段」的圖不問、直接存到這個資料夾（截分享圖用）。 |
@@ -63,16 +63,16 @@ Windows 版可以在 Mac 上先做型別檢查：`cargo check --target x86_64-pc
 Companion/
   index.html            一個視窗、一頁
   src/
-    main.ts             換頁（#/home、#/book、#/journey、#/settings、#/closet、#/setup）、視窗內的按鍵與快捷鍵
+    main.ts             換頁：六個房間（#/home、road、closet、shelf、cats、settings）或一張長頁面；返回鈕與快捷鍵
     api.ts              後端指令的型別；在一般瀏覽器裡（npm run dev）用假資料代答，只為了改頁面
     store.ts            開窗時讀一次的資料、皮膚
-    skins.ts            皮膚系統：代幣＋插槽（照手機 AppSkin.swift），五款皮膚、日常玻璃的六個色系
+    skins.ts            皮膚：字景（App 永遠是它）與日常玻璃的六個色系、三種外形
     glyph.ts            字景的圖：讀二進位回覆、k 的規則（k = argmin |12k − 14.5 × 螢幕倍率|）、畫到 canvas
-    keyboard.ts         首頁 hero（字景皮膚是引擎畫的一張圖，鍵事件交給引擎；紙皮膚照舊）：照真的配置畫（Mac ⌘⌥⌃ fn／Windows Ctrl ⊞ Alt；全鍵拼音或注音大千）、按鍵亮、⌘ 地圖
-    signpost.ts         ⌘K／Ctrl+K 路牌：拼音頭字母（xl → 行旅）、注音頭一個符號、或直接打中文
+    rooms/              house.ts（六個房間：版面、滑動、面板、⌘K、鍵盤）、rooms.js（房間的像素圖）、dressing.js（衣櫥與衣服）、
+                        cats.js（像素貓）、kit.js（畫圖工具）、cand.ts（候選窗預覽）、app.css（只管 `.house` 裡面）
     i18n.ts dates.ts art.ts nav.ts
     categories.ts       時間花在哪裡的十類：名稱、固定顏色、分鐘的寫法
-    pages/              home、book（爪印本）、journey（行旅）、time（時間花在哪裡）、settings（鍵盤設定）、closet（鍵盤衣櫥）、
+    pages/              book（爪印本）、journey（長卷）、photos、trophies（成就）、lounge（客廳）、time（時間花在哪裡）、privacy（隱私與同步）、
                         setup（第一次開啟）
     art/                手機像素遊戲機的兩張 28 px 頭像（原樣複製，見 art/README.md）
     styles.css
@@ -81,7 +81,7 @@ Companion/
                         settings_read、settings_write、companion_read、companion_update、steam_status、
                         activity_view、activity_clear、pick_app、share_status、share_stop、presence_preview；開窗時的成就結算
     src/glyph.rs        字景的畫：scroll_open、scroll_tile、scroll_roller、scroll_share、scroll_last_place、lead_info、lead_picture、
-                        board_open、board_frame、glyph_here、guide_picture；一律回二進位（64 位元組標頭＋RGBA），不是 base64
+                        road、place_picture、guide_picture；一律回二進位（64 位元組標頭＋RGBA），不是 base64
     src/shot.rs         截一段的最後一步：檢查 PNG、交給 Steam 截圖庫（ISteamScreenshots）或存檔
     src/ledger.rs       帳本（讀、清除）
     src/activity.rs     時間帳本 Activity.bin（讀、清除）與「時間花在哪裡」頁的彙總
@@ -106,19 +106,23 @@ Companion/
   shots/                1× 截圖
 ```
 
-頁面不用框架，純 TypeScript ＋ CSS。黏土貓直接引用本倉庫 `assets/brand/` 的原圖（不重畫、不改色、不降成像素），像素字型用 Android 已出貨的「Meowpuut Pixel A」（俐方體 11 號子集，`Android/app/src/main/assets/fonts/pixel_a.ttf`）。
+頁面不用框架，純 TypeScript ＋ CSS。黏土貓直接引用本倉庫 `assets/brand/` 的原圖（不重畫、不改色、不降成像素），像素字型用 Android 已出貨的「Meowpuut Pixel A」（俐方體 11 號子集，`Windows/UI/Assets/fonts/pixel_a.ttf`）。
 
 ## 每一頁
 
 | 頁 | 快捷鍵 | 內容 |
 | --- | --- | --- |
-| 首頁 | ⌘0／Ctrl 0 | 字標、那把鍵盤（鍵距 44，1280 × 800 不捲動就看得到生活照的上緣）、試打線（真的文字框，換到喵撲就是你的候選窗）、四個入口、生活照、隱私句。按鍵只在視窗有焦點時亮（視窗自己的按鍵事件，沒有全域監聽）；按住 ⌘／Ctrl 鍵盤變成地圖，貓跳開。 |
-| 鍵盤設定 | ⌘1 | 輸入方式（Mac 寫 `inputMode`；Windows 兩個鍵盤都裝了，這裡只選首頁畫哪一種）、繁簡、中日混打、候選字大小；**桌面貓**（開關；打字時「陪走」＝乙、「都在玻璃上」＝甲，FINAL §4.2）；**時間花在哪裡與好友狀態**（記錄、暫停、不記錄的 App、讓 Steam 好友看到、顯示 App 名稱、顯示正在聽的歌、分享多久、清除時間紀錄；四個開關第一次打開時先跳一頁白話說明，附上好友會看到的那一行，由 Rust 的 presence builder 產生）；Steam（成就開關可用；只在這台電腦的成就；雲端還沒接）；隱私與帳本：「喵撲知道的／不知道的」、帳本原文、打開檔案位置、清除貓咪紀錄（連時間紀錄一起清，要再確認一次）。 |
-| 鍵盤衣櫥 | ⌘2 | 五款：No.01 日常玻璃（預設）、No.02 經典雲玻璃、No.03 像素遊戲機、No.100 百爪典藏、No.04 字景。每張卡預覽候選窗與鍵帽。穿上會換首頁鍵盤和頁面的紙；**候選窗目前只穿得了日常玻璃**，其他四張卡照實寫「候選窗之後才換得上」。Mac 的日常玻璃可以改六個色系與三種形狀（寫進 settings.json）；Windows 固定膠囊・玫瑰奶茶。 |
-| 時間花在哪裡 | 行旅右上 | `Activity.bin` 的天 × 十類 × 分鐘：這一週每天一根堆疊長條（‹ › 換週，滑過看每一段）、這個月每一類的總數（固定順序，不排名次）、一天裡的五個時段（這個月有幾天在那個時段在電腦前，算天數）。沒有連續天數、沒有排名、不和上週比。記錄關著時是說明頁，連到開關。十類的顏色用 dataviz 的驗證器在日常玻璃的紙上淺深兩色都驗過（相鄰色盲 ΔE 淺 11.0／深 9.9，一般視覺 19.3／19.3；「其他」刻意是灰）。 |
-| 行旅 | ⌘3 | 一整條長卷，左邊是帳本最早的那天，右邊是今天兩隻貓站的地方。年（每天一座山，高度＝那天的級距）、月（加日期與印，月與月隔水）、日（今天那段路）。最左是引首：累計字數、去過的地方、一天裡的時刻、山有多高、兩隻貓。滾輪前後、← → 一天、Home 引首、End 此刻、Esc 回首頁。 |
-| 爪印本 | ⌘4 | 攤開的書：左頁這個月的月曆，打過字的日子一枚爪印（大小是級距；只有莫莫在的日子是棕色），沒打字的日子就是白紙，沒有連續天數；右頁這個月的照片與幾句話。‹ › 翻帳本還留著的月份。 |
-| 路牌 | ⌘K | 用正在用的輸入法打：`xl`、`ㄒㄌ` 或「行旅」都找得到。「叫牠們回家」「讓牠們出門」兩塊牌子已經在，貓窩蓋好以前不能走。 |
+| 首頁 | ⌘1／Ctrl 1 | 書房。螢幕裡是真的文字框，直接試打；抽屜：中日混打、桌面上的小貓、節日自動換裝（Windows 是換中英時提示）、全部設定；地毯上是今天與累計的字數。 |
+| 行旅 | ⌘2 | 一條路，路旁一盞燈是一個地方，去過的亮著；滑過看那裡的風景和去過幾次。木牌：現在、下一站、還要幾個字、走過多少字（打開長卷）。 |
+| 衣櫥 | ⌘3 | 玻璃的六個色系掛在衣櫃裡（Windows 一件），字景掛在牆上。滑過就照在鏡子裡，淺深各一張；點一下選好再按「換上」，或點兩下。換上後 6 秒內可按「復原」，⌘Z 一直有效。「細節」裡看收合與展開，並調外形、字體、大小、風景。 |
+| 書架 | ⌘4 | 今天的三張生活照、最近十二個月的爪印本（拿下來看一個月，滑過一天看那天）、八枚成就。 |
+| 小貓 | ⌘5 | 在桌面上、打字時陪走或坐著、遠征；點門進客廳，點貓摸牠。 |
+| 設定 | ⌘6／⌘, | 一面儀表：候選窗、輸入、關於、節日、小貓、隱私、同步、找設定。常用的直接在儀表上改，點標題打開全部。 |
+| 隱私與同步 | 設定 | **時間花在哪裡與好友狀態**（記錄、暫停、不記錄的 App、讓 Steam 好友看到、顯示 App 名稱、顯示正在聽的歌、分享多久、清除時間紀錄；開關第一次打開時先跳一頁白話說明，附上好友會看到的那一行，由 Rust 的 presence builder 產生）；Steam；手機同步；帳本原文、打開檔案位置、清除貓咪紀錄（連時間紀錄一起清，要再確認一次）。 |
+| 時間花在哪裡 | 設定 › 隱私 | `Activity.bin` 的天 × 十類 × 分鐘：這一週每天一根堆疊長條（‹ › 換週，滑過看每一段）、這個月每一類的總數（固定順序，不排名次）、一天裡的五個時段（這個月有幾天在那個時段在電腦前，算天數）。沒有連續天數、沒有排名、不和上週比。記錄關著時是說明頁，連到開關。十類的顏色用 dataviz 的驗證器在日常玻璃的紙上淺深兩色都驗過（相鄰色盲 ΔE 淺 11.0／深 9.9，一般視覺 19.3／19.3；「其他」刻意是灰）。 |
+| 長卷 | 行旅 › 走過 | 一整條長卷，左邊是帳本最早的那天，右邊是今天兩隻貓站的地方。年（每天一座山，高度＝那天的級距）、月（加日期與印，月與月隔水）、日（今天那段路）。最左是引首：累計字數、去過的地方、一天裡的時刻、山有多高、兩隻貓。滾輪前後、← → 一天、Home 引首、End 此刻、Esc 回行旅。 |
+| 爪印本 | 書架 | 攤開的書：左頁這個月的月曆，打過字的日子一枚爪印（大小是級距；只有莫莫在的日子是棕色），沒打字的日子就是白紙，沒有連續天數；右頁這個月的照片與幾句話。‹ › 翻帳本還留著的月份。 |
+| 找 | ⌘K | 打名稱找房間、長頁面、設定與皮膚。 |
 | 第一次開啟 | — | FINAL §5 的七步，穿字景的代幣與像素字。第 3、4 步分 Mac／Windows。第 6 步是三扇門：門只開一條縫、Steam 雲端、時間花在哪裡（FINAL §11.1 的三個開關、兩個子開關與分享時限，預設全關，打開前先出和設定頁同一份說明與好友看到的那一行；按「開始」才寫入，「之後再說」全部維持關著）。最後「鍵盤就穿字景」可選，不選就是日常玻璃。 |
 
 ## 帳本
@@ -133,7 +137,7 @@ Companion/
 一個 trait（`SettingsStore`），兩個實作：
 
 - **Mac**：`settings.json`，照 `docs/SETTINGS.md`：鎖 `settings.lock`、讀檔、只改自己那一個鍵（其他鍵原樣寫回，包括不認得的）、寫暫存檔、改名、解鎖，再發 `app.meowpuut.settings.changed` 分散式通知。讀不到的值用輸入法自己的預設值。
-- **Windows**：`HKCU\Software\Meowpuut` 的 DWORD：`Simplified`、`MixedJapanese`、`CandidateTextSize`（0 小、1 標準、2 大）。輸入方式不是設定（兩個鍵盤都裝了，由 Windows 的鍵盤清單選），色系與形狀目前沒有，寫入時回傳「不支援」。
+- **Windows**：`HKCU\Software\Meowpuut` 的 DWORD：`Simplified`、`MixedJapanese`、`CandidateTextSize`（0 小、1 標準、2 大），以及候選窗的數量、方向、字體、風景與中英提示（名稱見 `docs/SETTINGS.md`）。輸入方式不是設定（兩個鍵盤都裝了，由 Windows 的鍵盤清單選），色系與形狀目前沒有，寫入時回傳「不支援」。
 
 桌面貓與時間花在哪裡（貓窩讀，陪伴 App 只寫）：
 
@@ -190,18 +194,12 @@ MEOWPUUT_DATA_DIR=/tmp/meowpuut-sample MEOWPUUT_THEME=dark MEOWPUUT_START=book \
 MEOWPUUT_CAPTURE=/tmp/book.png target/debug/meowpuut-companion
 ```
 
-拍到的是頁面本身（Retina 為 2×），不含系統的標題列與紅綠燈。`shots/` 裡是縮成 1× 的版本：
+六個房間的截圖等整個 App 能建置時再拍。拍到的是頁面本身（Retina 為 2×），不含系統的標題列與紅綠燈。`shots/` 裡是縮成 1× 的版本：
 
 | 檔案 | 內容 |
 | --- | --- |
-| `home-light@1x.png`、`home-dark@1x.png` | 首頁（日常玻璃，全鍵拼音） |
-| `home-map-light@1x.png`、`home-signpost-dark@1x.png` | 按住 ⌘ 的地圖、⌘K 路牌（打 `jp`） |
-| `home-zhuyin-light@1x.png`、`home-windows-light@1x.png` | 注音大千、Windows 的鍵盤 |
-| `home-pixel-light@1x.png`、`home-centenary-dark@1x.png`、`home-glyph-light@1x.png` | 其他三種鍵帽材質（字景為替身） |
 | `book-light@1x.png`、`book-dark@1x.png` | 爪印本 |
 | `journey-year-light@1x.png`、`journey-year-dark@1x.png`、`journey-month-light@1x.png` | 行旅：年、月 |
-| `settings-light@1x.png`、`settings-dark@1x.png`、`settings-privacy-light@1x.png` | 鍵盤設定、隱私與帳本 |
-| `closet-light@1x.png`、`closet-hans-light@1x.png` | 鍵盤衣櫥（繁體、簡體） |
 | `setup-1/3/6/7-light@1x.png`、`setup-3-windows-light@1x.png`、`setup-6-dark@1x.png` | 第一次開啟（第 6 步：三扇門） |
 | `settings-cloud-light@1x.png`、`settings-cloud-dark@1x.png`、`explain-cloud-light@1x.png` | Steam 雲端開關（試用資料夾，開著）、第一次打開前的說明頁 |
 | `settings-desk-activity-light@1x.png`、`settings-desk-activity-dark@1x.png` | 桌面貓、時間花在哪裡與好友狀態 |
@@ -219,24 +217,22 @@ MEOWPUUT_CAPTURE=/tmp/book.png target/debug/meowpuut-companion
 - **行旅**（`pages/journey.ts`）：`scroll_open` 依視窗寬高（單位是「點」，一點 = `k / devicePixelRatio` 個 CSS 像素，所以畫面一格對一個裝置像素，世界只以整點移動）排好長卷，回傳 `geometry()` 與每一天的位置。紙皮膚把畫放在圓角畫板（`painting`／`top`／`height`），字景皮膚整頁都是畫。**圖塊**一塊 512 點，只畫視窗前後各一個視窗寬，離視窗中心近的先要，同時最多 3 塊；每塊是一個 async 指令（`scroll_tile`），回 RGBA 二進位（`tauri::ipc::Response`），`putImageData` 上 canvas；換遠近、大小、明暗、皮膚就整個重開、清掉快取。兩側的軸是 `scroll_roller`（只有 17 種粗細，只在粗細變了才再要）。滾輪、← →（一天）、Home、End、Esc 照舊，滾動是 0.3 的緩動、落在整點。
 - **引首**：`lead_info`（字數、`journey::places` 的各地次數、兩隻貓的好感）＋ `lead_picture`（`place`、`parts`、`bands`、`cats`）。貓的好感沿用手機的規則 `Snapshot::progress`：每 200 個字或每 3 次接觸一級，上限 100；摸的次數是 `snapshot.<貓>.pets`。引首比視窗高時可以在引首上滾輪上下捲。
 - **截一段**：天頭的按鈕，拖過一段日子，卡片寫日期、幾座山、幾種地方；「存成長條」存檔（對話框是既有的 dialog plugin），有 Steam 連上時多一顆「放進 Steam 截圖」（`ISteamScreenshots::AddScreenshotToLibrary`，等 `ScreenshotReady` 後 `SetLocation` 成那一段最後的地方）。只有按下才呼叫。紙皮膚在頁面上把黏土貓與字標疊上去（位置是引擎給的 `cats`／`title`，貓比上緣高時圖往上長高）。沒有打過的字、數字預設不寫。
-- **首頁鍵盤**（字景皮膚）：`board_open` ＋ `board_frame`。`KeyboardEvent.code` 對應 `key_down`／`key_up`，⌘（Windows 是 Ctrl）是 `set_hold`（地圖），引擎說 `busy()` 時每秒 12 次 `step()` 再畫，沒事就不問。鍵距 44。
 - **第一次開啟**：第 2–7 步各一張 `guide_picture`（572 × 300 點），引擎畫的字與按鈕上方蓋著真的 `<button>`；第 6 步的三扇門內容還在畫面下方。
-- **鍵盤衣櫥的字景卡**：`strip_layout` ＋ `strip_picture`（引擎的 `strip`，目前的地方、太陽在選中的字後面、兩隻像素貓）。字是頁面的：用「Meowpuut Pixel A」量 12 px 的寬度交給引擎，引擎回每個字的位置與顏色，頁面以 12 × k 像素、帶引擎的描邊畫在圖上。
+- **候選窗的風景**：`place_picture`（核心的 `meowpuut_glyph::candidate`，和真的候選窗同一張圖）。
 - **字景的紙色**：`glyph_tokens` 回引擎的 `Tokens::glyph`（淺 #ECE8DC、深 #151413……），開窗時蓋掉 `skins.ts` 裡字景的代幣，所以頁面與圖是同一張紙。
-- **生活照**（`photos.rs`、`photos.ts`、`pages/photos.ts`）：照手機。同一個香港 Google Cloud Storage 公開唯讀桶（`photos.json` 版本 1、`photos/<file>.jpg`）、同一個每日順序（iOS 與 Android 的 `DailyPhotoOrder`，黃金向量是測試）、同樣的檔名與大小規則（安全的 .jpg、JPEG、10 MB 內）。網路只做一般的 GET：沒有 cookie、沒有識別碼，User-Agent 是通用的 `photo-client/1`，清單多一個 `Accept`。快取在資料夾的 `Photos/`（`manifest.json` 與照片，先寫暫存檔再改名），新清單到時，清單上沒有的檔案會刪掉。頁面不等網路：`photos_today` 只讀快取；`photos_refresh` 開一條執行緒抓清單（每次開窗一次，失敗五分鐘後再試），抓到新的就發 `photos-updated`；`photo_image` 是 async 指令，照片不在快取才下載（同一檔同時只下載一次）。沒網路就用快取，沒快取就說「照片要連上網路才會出現」。HTTP 用戶端是 `ureq`（rustls，內建根憑證）：Cargo.lock 裡本來沒有能連 https 的原生用戶端（Tauri 帶的 reqwest 只給 wasm），ureq 小、阻塞式、不拉 async 執行環境。紙皮膚：照片本身加 A 的相紙白邊、微微偏轉；首頁一列三張，點一下開整頁，整頁點一張放大。字景：先是引擎的 `page::photo_type`（頁面把照片縮到 256 px 內解成 RGBA 交給引擎，回字的圖），點一下才是照片；放大一律是照片。
-- 首頁右上的地名與第幾站來自帳本的地方（`glyph_here`）。字景的首頁鍵盤可以用滑鼠點鍵（`board_keys` 的矩形），跟打字一樣亮。
+- **生活照**（`photos.rs`、`photos.ts`、`pages/photos.ts`）：照手機。同一個香港 Google Cloud Storage 公開唯讀桶（`photos.json` 版本 1、`photos/<file>.jpg`）、同一個每日順序（iOS 與 Android 的 `DailyPhotoOrder`，黃金向量是測試）、同樣的檔名與大小規則（安全的 .jpg、JPEG、10 MB 內）。網路只做一般的 GET：沒有 cookie、沒有識別碼，User-Agent 是通用的 `photo-client/1`，清單多一個 `Accept`。快取在資料夾的 `Photos/`（`manifest.json` 與照片，先寫暫存檔再改名），新清單到時，清單上沒有的檔案會刪掉。頁面不等網路：`photos_today` 只讀快取；`photos_refresh` 開一條執行緒抓清單（每次開窗一次，失敗五分鐘後再試），抓到新的就發 `photos-updated`；`photo_image` 是 async 指令，照片不在快取才下載（同一檔同時只下載一次）。沒網路就用快取，沒快取就說「照片要連上網路才會出現」。HTTP 用戶端是 `ureq`（rustls，內建根憑證）：Cargo.lock 裡本來沒有能連 https 的原生用戶端（Tauri 帶的 reqwest 只給 wasm），ureq 小、阻塞式、不拉 async 執行環境。紙皮膚：照片本身加 A 的相紙白邊、微微偏轉；書架放今天的三張。字景：先是引擎的 `page::photo_type`（頁面把照片縮到 256 px 內解成 RGBA 交給引擎，回字的圖），點一下才是照片；放大一律是照片。
+- 六個房間的地名、燈籠與次數：`road`（帳本的地方與 `journey::places`）。
 
 試用資料夾的 `sample_ledger` 現在每個有打字的日子都記地方（照累計字數走 `journey::places`），前 70 天沒有（所以軸上有「更早的路已經捲起來了」）。
 
 ## 還是替身的
 
-- **字景的畫**：字景的畫已全數接上（行旅、引首、首頁鍵盤、第一次開啟、衣櫥的候選窗卡、生活照）。
+- **字景的畫**：字景的畫已全數接上（長卷、引首、候選窗的風景、第一次開啟、生活照）。
 - **地名與去過的地方**：已接（帳本的地方），並接入 13 個地點成就結算；改版前的日子與超過保存期的日子是「更早的路已經捲起來了」。
-- **生活照**：首頁與生活照頁已接上；爪印本右頁「這個月的照片」仍是空相紙（要不要用當天順序的照片，等決定）。
-- **原生按鍵擷取**：FINAL §2.1 提到可在原生端擷取（Mac `NSEvent` 本地監聽、Windows 前景 Raw Input）。這一版用視窗自己的 DOM 按鍵事件（組字時 `code` 仍然有值），一樣只在視窗有焦點時亮、不裝全域鉤子。
+- **生活照**：書架與生活照頁已接上；爪印本右頁「這個月的照片」仍是空相紙（要不要用當天順序的照片，等決定）。
 - **安裝步驟**：已實作（`install.rs` + `setup.ts`）：macOS 自動複製 `Meowpuut.app` 至 `~/Library/Input Methods`、執行 `lsregister -f` 與 `Meowpuut --register` 並於「我加好了」檢核；Windows 以目前使用者呼叫 `InstallLayoutOrTip` 加入中文字盤。
 - **Steam**：成就（已接通字數、日子、地點、節日、截一段與貓窩 `DeskCounters.json` 計數，文案已更新為咪咪貓貓話）、好友狀態、雲端與截一段已接（`steam` 功能），待在真的 Steam 客戶端上實測（見下）。
-- **貓窩**：路牌「出門」「叫回家」、引導第 7 步與設定頁皆已接通貓窩設定與啟動；窗臺列 P1。
+- **貓窩**：首頁抽屜、小貓與設定的「在桌面上」、引導第 7 步皆已接通貓窩設定與啟動；窗臺列 P1。
 - **節日**：爪印本已接上朱紅節日表（`festivals.rs`）並累計 `FEST_1`／`FEST_12` 成就。
 - **字型**：紙世界已內建共用圓體 `MeowpuutPaperRound.ttf`（jf open 粉圓 2.1 子集，SIL OFL 1.1），未覆蓋字元平滑回退系統字型。
 
@@ -244,9 +240,9 @@ MEOWPUUT_CAPTURE=/tmp/book.png target/debug/meowpuut-companion
 
 - 第一次開啟、隱私頁、衣櫥與各頁的說明文字都是草稿（照 FINAL 與原型寫的），請過一次（`src/pages/setup.ts` 開頭有標）。
 - 「只有莫莫在的日子是棕色爪印」是這一版的讀法，請確認要不要這樣分。
-- 改了使用者看得到的功能，正式出貨時記得同步小貓知識庫（全倉規則）；這一版還沒出貨，所以沒有推上去（行旅的字景長卷、截一段、首頁字景鍵盤、第一次開啟的畫都是新的使用者可見功能）。
+- 改了使用者看得到的功能，正式出貨時記得同步小貓知識庫（全倉規則）；這一版還沒出貨，所以沒有推上去（行旅的字景長卷、截一段、六個房間、第一次開啟的畫都是新的使用者可見功能）。
 - 「時間花在哪裡」頁、說明頁、各開關旁的文字都是草稿，請過一次。
-- 要在真的 Steam 上試的：截一段（`AddScreenshotToLibrary` 收不收 PNG、`ScreenshotReady` 等多久、`SetLocation` 在 Steam 截圖庫裡顯示成什麼、F12 的原生截圖不被影響）、雲端（`FileWrite` 的寫入串流收尾、`FileRead`、`FileDelete`、`GetFileCount` 的列表；兩台電腦的合併；Steam 裡關掉雲端時的樣子；Steamworks 後台的配額與不設 Auto-Cloud）、用 480 連上、成就結算（480 沒有喵撲的成就，會全部列為 refused；要在自己的 App ID 設好 API 名稱再試）、`SetRichPresence` 在好友清單上的樣子（要先把 `Engine/crates/meowpuut-activity/steam/rich_presence.vdf` 上傳到 Steamworks 後台）、更新頻率限制、分享模式的系統匣與無視窗。
+- 要在真的 Steam 上試的：截一段（`AddScreenshotToLibrary` 收不收 PNG、`ScreenshotReady` 等多久、`SetLocation` 在 Steam 截圖庫裡顯示成什麼、F12 的原生截圖不被影響）、雲端（`FileWrite` 的寫入串流收尾、`FileRead`、`FileDelete`、`GetFileCount` 的列表；兩台電腦的合併；Steam 裡關掉雲端時的樣子；Steamworks 後台的配額與不設 Auto-Cloud）、用 480 連上、成就結算（480 沒有喵撲的成就，會全部列為 refused；要在自己的 App ID 設好 API 名稱再試）、`SetRichPresence` 在好友清單上的樣子（要先把 `Engine/closed/crates/meowpuut-activity/steam/rich_presence.vdf` 上傳到 Steamworks 後台）、更新頻率限制、分享模式的系統匣與無視窗。
 - 要在真的 Windows 上試的：共享記憶體「現在」一欄（要貓窩在跑）、SMTC 的歌名（中文播放器）、`ActivityHidden` 的 REG_MULTI_SZ 寫入後貓窩馬上生效、挑執行檔、系統匣圖示、關窗後繼續分享、`ActivityShareAppName` 的來回（開關打開後貓窩馬上給名稱、關掉馬上不給；UWP 與有／沒有版本資源的程式的名稱）。
 - 要在簽過章的 Mac 版上試的：XPC 問貓窩（雙方簽章要求）、Automation 第一次詢問、無視窗時 Dock 圖示收起。
 
@@ -260,8 +256,8 @@ MEOWPUUT_CAPTURE=/tmp/book.png target/debug/meowpuut-companion
 | `vite` | 8.3.8 |
 | `typescript` | 7.0.2 |
 | Rust crates | serde 1.0.229、serde_json 1.0.154、sys-locale 0.3.2、core-foundation 0.10.1（Mac）、winreg 0.56.0（Windows）、tempfile 3.27.0（測試）；`devcapture` 另用 objc2 0.6.5、objc2-web-kit 0.3.2、block2 0.6.2 |
-| `meowpuut-pets` | 本倉庫 `Engine/crates/meowpuut-pets`（path 相依，含 `achievements`） |
-| `meowpuut-activity` | 本倉庫 `Engine/crates/meowpuut-activity`（path 相依：Activity.bin 的格式、presence builder） |
+| `meowpuut-pets` | 本倉庫 `Engine/closed/crates/meowpuut-pets`（path 相依，含 `achievements`） |
+| `meowpuut-activity` | 本倉庫 `Engine/closed/crates/meowpuut-activity`（path 相依：Activity.bin 的格式、presence builder） |
 | `steamworks`（`steam` 功能） | 0.13.1（steamworks-sys 0.13.0，Steamworks SDK 1.64）；MIT／Apache-2.0，SDK 檔案屬 Valve 的授權 |
 | `tauri-plugin-dialog` | 2.8.4（只從 Rust 叫開檔視窗；頁面沒有它的權限） |
 | 其他 | chrono 0.4.45（本地日）、tauri 的 `tray-icon` 功能；Mac：objc2-app-kit `NSRunningApplication`（播放器是否開著）、libxpc 與 Security.framework（直接呼叫）；Windows：windows 0.62.2（共享記憶體、SMTC） |

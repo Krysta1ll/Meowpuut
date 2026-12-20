@@ -4,8 +4,8 @@
 //! the opt-in sharing mode (§11.2, [`sharing`]): while 「讓 Steam 好友看到我在做什麼」 lasts, it keeps running without a
 //! window, with a small icon to stop it. It reads the word-count ledger the input methods write and the time ledger
 //! the desk writes, shows and changes a few input method and desk settings, keeps its own small `Companion.json`, and
-//! is the only Meowpuut process that talks to Steam ([`steam`]). It never counts keys or reads text: the home keyboard
-//! lights up from the window's own key events, inside this window only. No global hooks.
+//! is the only Meowpuut process that talks to Steam ([`steam`]). It never counts keys or reads text. No global
+//! hooks.
 
 pub mod activity;
 pub mod clock;
@@ -84,7 +84,7 @@ pub struct AppState {
     sharing: sharing::Controller,
     /// What this run last wrote to the desk's `ActivityShareAppName` (Windows); None: not yet.
     app_name_gate: Mutex<Option<bool>>,
-    /// 字景's objects (the scroll, the home keyboard), see [`glyph`].
+    /// 字景's objects (the scroll), see [`glyph`].
     glyph: glyph::Glyph,
     /// 生活照: the cache and its network threads (leaked once: it lives as long as the process).
     photos: &'static photos::Photos,
@@ -539,12 +539,10 @@ fn quit_app(app: AppHandle) {
 struct SettingsView {
     settings: Settings,
     location: String,
-    /// Which skins the candidate window itself can wear on this platform today (the pages can wear all five).
-    candidate_skins: Vec<&'static str>,
 }
 
 fn settings_view(state: &AppState, settings: Settings) -> SettingsView {
-    SettingsView { settings, location: state.settings.location(), candidate_skins: vec!["daily", "glyph"] }
+    SettingsView { settings, location: state.settings.location() }
 }
 
 #[tauri::command]
@@ -925,16 +923,12 @@ pub fn run() {
             glyph::scroll_share,
             glyph::scroll_last_place,
             glyph::lead_info,
+            glyph::road,
+            glyph::place_picture,
             glyph::lead_picture,
-            glyph::board_open,
-            glyph::board_frame,
-            glyph::board_keys,
-            glyph::glyph_here,
             glyph::guide_picture,
             glyph::glyph_tokens,
             glyph::photo_type,
-            glyph::strip_layout,
-            glyph::strip_picture,
             photos_today,
             photos_refresh,
             photo_image,

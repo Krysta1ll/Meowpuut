@@ -2,26 +2,23 @@
 // where the two cats stand. Three distances, by meaning not by magnification: 年 (one mountain per typed day),
 // 月 (one mountain per day with its date and seal, months parted by silk), 日 (the road itself).
 //
-// Every picture is the Rust 字景 engine's (src-tauri/src/glyph.rs, crate meowpuut-glyph), under every skin. This page
+// Every picture is the Rust 字景 engine's (src-tauri/src/glyph.rs, crate meowpuut-glyph). This page
 // lays the scroll out by the engine's geometry and keeps only what is near the window:
 //
 //   - the world is `total` points wide; an engine point is `s` CSS pixels (s = k / devicePixelRatio, so the pictures
 //     land one to one on the display's pixels), and the world only ever moves by whole points: whole device pixels;
 //   - tiles are 512 points; the window's width ahead and behind is asked for, nearest first, at most three at a time,
 //     each by an async command that answers with raw RGBA (no base64) that is put on a canvas;
-//   - a different distance, size, appearance or skin makes a new scroll and an empty cache;
-//   - under a paper skin the painting is a rounded plate on the skin's paper; under 字景 it is the whole page.
+//   - a different distance, size or appearance makes a new scroll and an empty cache.
 //
 // Days before the ledger kept places read「更早的路已經捲起來了」(the engine writes it on the left axis), never "missed".
 
 import { invoke } from "@tauri-apps/api/core";
-import type { SkinKey } from "../api";
-import { CAT } from "../art";
 import { iso, ymd } from "../dates";
 import { esc, fmt, monthName, t, tt } from "../i18n";
-import { canvasOf, float, hasEngine, kOf, paint, paperList, picture, pointCss, report, word, type Picture } from "../glyph";
+import { canvasOf, hasEngine, kOf, paint, picture, pointCss, report, type Picture } from "../glyph";
 import { nav } from "../nav";
-import { SKINS, isDark, tokensOf } from "../skins";
+import { isDark } from "../skins";
 import { store, today } from "../store";
 
 type Lens = "year" | "month" | "day";
@@ -78,8 +75,6 @@ export function renderJourney(app: HTMLElement, params: URLSearchParams): () => 
   const s = store.summary;
   const now = today();
   const first = s.marks[0]?.day ?? now;
-  const skinKey: SkinKey = store.companion.skin;
-  const paperSkin = SKINS[skinKey].world === "paper";
   const bench = params.has("bench");
 
   // ---- state of the open scroll ----
@@ -119,10 +114,10 @@ export function renderJourney(app: HTMLElement, params: URLSearchParams): () => 
         <button class="btn to-time" data-time>${t("時間花在哪裡", "时间花在哪里")}</button>
         <button class="btn" data-share ${hasEngine && s.days > 0 ? "" : "disabled"}>${t("截一段", "截一段")}</button>
       </header>
-      <div class="jview ${paperSkin ? "paper" : "glyph"}" tabindex="0"></div>
+      <div class="jview" tabindex="0"></div>
       <footer class="jfoot">
         <div class="bands">${BANDS.map((bd, i) => `<span><i class="tri b${i}"></i>${tt(bd.name)}<small>${tt(bd.note)}</small></span>`).join("")}</div>
-        <span class="mut">${t("滾輪 前後 · ← → 一天 · Home 引首 · End 此刻 · Esc 回首頁", "滚轮 前后 · ← → 一天 · Home 引首 · End 此刻 · Esc 回首页")}</span>
+        <span class="mut">${t("滾輪 前後 · ← → 一天 · Home 引首 · End 此刻 · Esc 回行旅", "滚轮 前后 · ← → 一天 · Home 引首 · End 此刻 · Esc 回行旅")}</span>
       </footer>`;
     jview = app.querySelector<HTMLElement>(".jview")!;
     for (const tab of app.querySelectorAll<HTMLElement>("[data-lens]"))
@@ -150,7 +145,7 @@ export function renderJourney(app: HTMLElement, params: URLSearchParams): () => 
     viewW = Math.floor(jview.clientWidth / sp);
     const viewH = Math.floor(jview.clientHeight / sp);
     const dark = isDark();
-    const asked = { lens, width: viewW, height: viewH - HEAD - FOOT, dark, paper: paperSkin ? paperList(tokensOf(skinKey, store.settings?.settings.palette ?? null, dark)) : null, today: now };
+    const asked = { lens, width: viewW, height: viewH - HEAD - FOOT, dark, today: now };
     const [g, l] = await Promise.all([invoke<Geo>("scroll_open", { ask: asked }), invoke<LeadInfo>("lead_info")]);
     if (token !== openToken || disposed) return;
     geo = g;
@@ -203,7 +198,7 @@ export function renderJourney(app: HTMLElement, params: URLSearchParams): () => 
     leadEl.style.cssText = `left:${g.lead[0] * sp}px;width:${g.lead[1] * sp}px;height:${g.height * sp + (g.top * 2) * sp}px`;
     world.append(leadEl);
     plate = document.createElement("div");
-    plate.className = `plate${paperSkin ? " paper" : ""}`;
+    plate.className = "plate";
     plate.style.cssText = `left:${g.painting[0] * sp}px;top:${g.top * sp}px;width:${g.painting[1] * sp}px;height:${g.height * sp}px`;
     world.append(plate);
     jview.append(world);
@@ -455,42 +450,8 @@ export function renderJourney(app: HTMLElement, params: URLSearchParams): () => 
     el.querySelectorAll("button").forEach((b) => ((b as HTMLButtonElement).disabled = false));
   };
 
-  /** The picture with, under a paper skin, the clay cats leaning on the plate and the wordmark (the engine says where). */
   const sharePng = async (p: Picture): Promise<Uint8Array> => {
-    const cv = canvasOf(p);
-    cv.style.cssText = "";
-    const ctx = cv.getContext("2d")!;
-    if (word(p, 0)) {
-      // The engine says: the first cat's left x, the plate's top edge, the cats' height h. Each clay cat's top is at
-      // edge - 0.84 h, the second 0.82 h to the right of the first (the prototype's `clayOnEdge`).
-      const [cx, edge, ch] = [float(p, 1), float(p, 2), float(p, 3)];
-      const load = (src: string) =>
-        new Promise<HTMLImageElement>((ok) => {
-          const im = new Image();
-          im.onload = () => ok(im);
-          im.onerror = () => ok(im);
-          im.src = src;
-        });
-      const [a, b] = await Promise.all([load(CAT.mimimoPeek), load(CAT.momoPeek)]);
-      [a, b].forEach((im, n) => {
-        if (!im.naturalHeight) return;
-        const h = ch * k;
-        const w = (im.naturalWidth / im.naturalHeight) * h;
-        ctx.drawImage(im, Math.round((cx + n * 0.82 * ch) * k), Math.round((edge - 0.84 * ch) * k), Math.round(w), Math.round(h));
-      });
-    }
-    if (word(p, 4)) {
-      const [tx, ty] = [float(p, 5), float(p, 6)];
-      const dark = isDark();
-      const tk = tokensOf(skinKey, store.settings?.settings.palette ?? null, dark);
-      ctx.fillStyle = tk.ink;
-      ctx.font = `700 ${26 * k}px ${getComputedStyle(document.body).getPropertyValue("--face")}`;
-      ctx.fillText(t("喵撲", "喵扑"), tx * k, ty * k);
-      ctx.fillStyle = tk.mute;
-      ctx.font = `600 ${12 * k}px ${getComputedStyle(document.body).getPropertyValue("--face")}`;
-      ctx.fillText("Meowpuut", tx * k + 66 * k, ty * k);
-    }
-    const blob = await new Promise<Blob | null>((ok) => cv.toBlob(ok, "image/png"));
+    const blob = await new Promise<Blob | null>((ok) => canvasOf(p).toBlob(ok, "image/png"));
     if (!blob) throw new Error("no png");
     return new Uint8Array(await blob.arrayBuffer());
   };

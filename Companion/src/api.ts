@@ -19,7 +19,7 @@ import type {
 export type * from "./lounge_types";
 
 export type Platform = "mac" | "windows";
-export type SkinKey = "daily" | "classic" | "pixel" | "centenary" | "glyph";
+export type SkinKey = "daily" | "glyph";
 export type TextSize = "small" | "standard" | "large";
 export type TypingSeat = "split" | "glass";
 export type ShareLimit = "hour" | "today" | "untilOff";
@@ -45,6 +45,18 @@ export interface Mark {
   part: number;
   /** The place the cats had walked to that day (0–11, the order of the engine's twelve places); null when the ledger did not know it yet. */
   place: number | null;
+}
+
+/** 行旅, the road of the twelve places (glyph.rs `Road`). */
+export interface Road {
+  names: string[];
+  /** The places, nearest lantern first: the ones reached in the order they were first reached, then the ones to come. */
+  order: number[];
+  visits: number[];
+  here: number;
+  next: number;
+  /** Characters left to the next place. */
+  left: number;
 }
 
 export interface PhotoInfo {
@@ -93,6 +105,19 @@ export interface Settings {
   candidateTextSize: TextSize;
   /** Which candidate window the input method draws; follows the worn skin ("glyph" = 字景, else "glass"). */
   candidateSkin: "glass" | "glyph";
+  /** Candidates in the closed row. */
+  candidateCount: 5 | 7 | 9;
+  candidateDirection: "row" | "column";
+  /** 字景's candidates in the system face or in pixels. */
+  candidateFace: "clear" | "pixel";
+  /** 字景: the place at the right end. */
+  candidatePicture: boolean;
+  /** 中 or 英 by the caret when they change places. */
+  modeHint: boolean;
+  /** null on Windows, which follows the system. */
+  tone: "system" | "light" | "dark" | null;
+  /** null on Windows, where the glass has no outfits yet. */
+  festivalOutfits: boolean | null;
   palette: string | null;
   glassShape: string | null;
   deskPets: boolean;
@@ -106,7 +131,6 @@ export interface Settings {
 export interface SettingsView {
   settings: Settings;
   location: string;
-  candidateSkins: SkinKey[];
 }
 
 export interface Share {
@@ -125,7 +149,6 @@ export type Switch = "record" | "share" | "app" | "track" | "cloud";
 export interface CompanionState {
   firstRunDone: boolean;
   skin: SkinKey;
-  heroLayout: "pinyin" | "zhuyin";
   cloudOptIn: boolean;
   catsOut: boolean;
   achievementsOn: boolean;
@@ -137,7 +160,6 @@ export interface CompanionState {
 export interface CompanionPatch {
   firstRunDone?: boolean;
   skin?: SkinKey;
-  heroLayout?: "pinyin" | "zhuyin";
   cloudOptIn?: boolean;
   catsOut?: boolean;
   achievementsOn?: boolean;
@@ -261,6 +283,13 @@ export type Change =
   | { key: "mixJapanese"; value: boolean }
   | { key: "candidateTextSize"; value: TextSize }
   | { key: "candidateSkin"; value: "glass" | "glyph" }
+  | { key: "candidateCount"; value: 5 | 7 | 9 }
+  | { key: "candidateDirection"; value: "row" | "column" }
+  | { key: "candidateFace"; value: "clear" | "pixel" }
+  | { key: "candidatePicture"; value: boolean }
+  | { key: "modeHint"; value: boolean }
+  | { key: "tone"; value: "system" | "light" | "dark" }
+  | { key: "festivalOutfits"; value: boolean }
   | { key: "palette"; value: string }
   | { key: "glassShape"; value: string }
   | { key: "deskPets"; value: boolean }
@@ -280,6 +309,7 @@ export const api = {
   ledger: () => call<Summary>("ledger_summary"),
   clearLedger: () => call<Summary>("ledger_clear"),
   revealLedger: () => call<void>("reveal_ledger"),
+  road: () => call<Road>("road"),
   settings: () => call<SettingsView>("settings_read"),
   writeSetting: (change: Change) => call<SettingsView>("settings_write", { change }),
   companion: () => call<CompanionState>("companion_read"),
@@ -335,11 +365,12 @@ export async function onBackend(event: "steam-settled" | "share-changed" | "phot
 const params = new URLSearchParams(location.search);
 const fake = {
   settings: {
-    inputMode: "pinyin", simplified: false, mixJapanese: false, candidateTextSize: "standard", candidateSkin: "glyph", palette: "rose", glassShape: "capsule",
+    inputMode: "pinyin", simplified: false, mixJapanese: false, candidateTextSize: "standard", candidateSkin: "glyph", candidateCount: 7, candidateDirection: "row", candidateFace: "clear",
+    candidatePicture: true, modeHint: true, tone: "system", festivalOutfits: true, palette: "rose", glassShape: "capsule",
     deskPets: true, catsOn: true, typingSeat: "split", activityStats: params.has("activity"), activityPaused: false, activityHidden: ["com.apple.Safari"],
   } as Settings,
   companion: {
-    firstRunDone: true, skin: "glyph", heroLayout: "pinyin", cloudOptIn: false, catsOut: true, achievementsOn: true,
+    firstRunDone: true, skin: "glyph", cloudOptIn: false, catsOut: true, achievementsOn: true,
     progress: { epoch: 1, lastDay: 0, lifetimeDays: 0, maxDayGraphemes: 0, unlocked: ["CHARS_1", "LOCAL_DAWN"] },
     share: { on: false, showApp: false, showTrack: false, limit: "hour", endsAtMs: 0, day: 0 }, explained: [],
   } as CompanionState,
@@ -418,6 +449,11 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
         headerHex: "9c a7 01 00 01 00 00 00",
       } satisfies Summary;
     }
+    case "road":
+      return {
+        names: ["山野", "海", "街", "竹林", "雪山", "月", "富士", "香港", "火山", "沙漠", "紅葉", "月球"],
+        order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], visits: [3, 1, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0], here: 6, next: 7, left: 716,
+      } satisfies Road;
     case "settings_read":
     case "settings_write": {
       if (command === "settings_write") {
@@ -425,8 +461,8 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
         (fake.settings as unknown as Record<string, unknown>)[change.key] = change.value;
         if (change.key === "activityStats" && !change.value) fake.companion.share.on = false;
       }
-      const settings = platform === "windows" ? { ...fake.settings, inputMode: null, palette: null, glassShape: null } : fake.settings;
-      return { settings, location: "(browser preview)", candidateSkins: ["daily", "glyph"] } satisfies SettingsView;
+      const settings = platform === "windows" ? { ...fake.settings, inputMode: null, palette: null, glassShape: null, tone: null, festivalOutfits: null } : fake.settings;
+      return { settings, location: "(browser preview)" } satisfies SettingsView;
     }
     case "companion_read":
       return fake.companion;
@@ -482,7 +518,10 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
     case "uninstall_system_components":
       return "瀏覽器預覽模式：未改動系統元件。";
     case "book_festivals":
-      return [] satisfies FestivalDay[];
+      return ([
+        { day: 20812, id: "christmas", name: ["聖誕節", "圣诞节"], main: true },
+        { day: 20819, id: "new-year", name: ["元旦", "元旦"], main: true },
+      ] as FestivalDay[]).filter((d) => d.day >= (args!.firstDay as number) && d.day <= (args!.lastDay as number));
     case "mobile_sync_status":
     case "mobile_sync_create_pass":
     case "mobile_sync_set_pass":

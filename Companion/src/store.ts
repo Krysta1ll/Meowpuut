@@ -1,7 +1,7 @@
 // What the pages read: loaded once when the window opens and again after each change. Every number comes from the
 // backend; the pages compute nothing that is stored anywhere.
 
-import { api, type AppInfo, type CompanionState, type MobileSyncStatus, type SettingsView, type ShareStatus, type SteamView, type Summary } from "./api";
+import { api, type AppInfo, type CompanionState, type MobileSyncStatus, type Road, type SettingsView, type ShareStatus, type SteamView, type Summary } from "./api";
 import { todayIndex } from "./dates";
 import { invoke } from "@tauri-apps/api/core";
 import { hasEngine } from "./glyph";
@@ -10,6 +10,7 @@ import { adoptGlyphTokens, applySkin } from "./skins";
 export const store = {
   info: null as unknown as AppInfo,
   summary: null as unknown as Summary,
+  road: null as Road | null,
   settings: null as unknown as SettingsView,
   companion: null as unknown as CompanionState,
   steam: null as unknown as SteamView,
@@ -22,15 +23,16 @@ export const store = {
 export async function loadAll(): Promise<void> {
   store.info = await api.appInfo();
   if (hasEngine) adoptGlyphTokens(await invoke<Parameters<typeof adoptGlyphTokens>[0]>("glyph_tokens").catch(() => []));
-  const [summary, settings, companion, steam, mobileSync, shareStatus] = await Promise.all([
+  const [summary, road, settings, companion, steam, mobileSync, shareStatus] = await Promise.all([
     api.ledger().catch((e) => fail(e, emptySummary())),
+    api.road().catch(() => null),
     api.settings().catch((e) => fail(e, null as unknown as SettingsView)),
     api.companion(),
     api.steam(),
     api.mobileSyncStatus().catch(() => null),
     api.shareStatus().catch(() => null),
   ]);
-  Object.assign(store, { summary, settings, companion, steam, mobileSync, shareStatus });
+  Object.assign(store, { summary, road, settings, companion, steam, mobileSync, shareStatus });
 }
 
 export async function reloadSteam(): Promise<void> {
@@ -45,7 +47,8 @@ export async function reloadShare(): Promise<void> {
 }
 
 export async function reloadLedger(): Promise<void> {
-  store.summary = await api.ledger().catch((e) => fail(e, emptySummary()));
+  const [summary, road] = await Promise.all([api.ledger().catch((e) => fail(e, emptySummary())), api.road().catch(() => null)]);
+  Object.assign(store, { summary, road });
 }
 
 function fail<T>(error: unknown, fallback: T): T {
@@ -60,14 +63,9 @@ function emptySummary(): Summary {
   };
 }
 
-/** Which legends the home keyboard wears: the Mac's input mode, or on Windows the companion's own choice. */
-export function heroLayout(): "pinyin" | "zhuyin" {
-  if (store.info.platform === "windows") return store.companion.heroLayout;
-  return store.settings?.settings.inputMode === "pinyin" ? "pinyin" : "zhuyin";
-}
-
 export const today = (): number => todayIndex();
 
+/** The pages are the rooms of 字景, whichever skin the candidate window wears. */
 export function dress(): void {
-  applySkin(document.body, store.companion.skin, store.settings?.settings.palette ?? null);
+  applySkin(document.body, "glyph");
 }
