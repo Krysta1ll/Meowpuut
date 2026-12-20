@@ -2,6 +2,7 @@
 //   c++ -std=c++17 -I Windows/UI Windows/UI/*.cpp Windows/UI/tests/layout_test.cpp -o layout_test && ./layout_test
 #include "Blur.h"
 #include "CandidateLayout.h"
+#include "RemoteOff.h"
 #include "Scene.h"
 #include "SvgSnapshot.h"
 #include "Theme.h"
@@ -516,6 +517,12 @@ void testWinter() {
         CHECK(renderSvg(scene, assets).find("snow.png") != std::string::npos);
     }
 }
+
+void testRemoteOff() {
+    const std::vector<std::string> rules = {"signed-skins:0:4294967295", "home-scene:4:5", "skin/soft_gel@2:6:9", "noise"};
+    CHECK((turnedOff(rules, 5) == std::vector<std::string>{"signed-skins", "home-scene"}));
+    CHECK((turnedOff(rules, 6) == std::vector<std::string>{"signed-skins", "skin/soft_gel@2"}));
+}
 } // namespace
 
 int main() {
@@ -531,6 +538,7 @@ int main() {
     testPlacement();
     testShadowMask();
     testWinter();
+    testRemoteOff();
     if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     std::puts("layout_test: all checks passed");
     return 0;

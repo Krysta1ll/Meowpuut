@@ -5,6 +5,7 @@
 #include "PixelType.h"
 #include "Scene.h"
 #include "../PetLedger.h"
+#include "RemoteOff.h"
 #include "SkinPack.h"
 #include "Voyage.h"
 
@@ -396,15 +397,15 @@ void saveSetting(const wchar_t *name, DWORD type, const void *value, std::size_t
     RegCloseKey(key);
 }
 
-std::vector<std::wstring> skippedFestivals() {
+std::vector<std::wstring> readStrings(const wchar_t *name) {
     DWORD size = 0;
-    if (RegGetValueW(HKEY_CURRENT_USER, kSettings, L"FestivalsSkipped", RRF_RT_REG_MULTI_SZ, nullptr, nullptr, &size) != ERROR_SUCCESS) return {};
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettings, name, RRF_RT_REG_MULTI_SZ, nullptr, nullptr, &size) != ERROR_SUCCESS) return {};
     std::wstring all(size / sizeof(wchar_t), L'\0');
-    if (RegGetValueW(HKEY_CURRENT_USER, kSettings, L"FestivalsSkipped", RRF_RT_REG_MULTI_SZ, nullptr, all.data(), &size) != ERROR_SUCCESS) return {};
-    std::vector<std::wstring> ids;
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettings, name, RRF_RT_REG_MULTI_SZ, nullptr, all.data(), &size) != ERROR_SUCCESS) return {};
+    std::vector<std::wstring> strings;
     for (std::size_t at = 0, end; at < all.size() && (end = all.find(L'\0', at)) != std::wstring::npos && end > at; at = end + 1)
-        ids.push_back(all.substr(at, end - at));
-    return ids;
+        strings.push_back(all.substr(at, end - at));
+    return strings;
 }
 
 } // namespace
@@ -421,12 +422,12 @@ std::optional<FestivalToday> festivalToday() {
 }
 
 bool festivalWorn(const FestivalToday &festival) {
-    const auto skipped = skippedFestivals();
+    const auto skipped = readStrings(L"FestivalsSkipped");
     return std::find(skipped.begin(), skipped.end(), festival.id) == skipped.end();
 }
 
 void wearFestival(const FestivalToday &festival, bool on) {
-    auto ids = skippedFestivals();
+    auto ids = readStrings(L"FestivalsSkipped");
     ids.erase(std::remove(ids.begin(), ids.end(), festival.id), ids.end());
     if (!on) ids.push_back(festival.id);
     std::wstring all;
@@ -463,7 +464,10 @@ void loadCandidateSettings(CandidateWindowOptions &o) {
     o.count = count == 5 || count == 9 ? count : 7;
     o.vertical = read(L"CandidateDirection", 0) == 1;
     o.pixel = read(L"CandidateFace", 0) == 1;
-    o.picture = read(L"CandidatePicture", 1) != 0;
+    std::vector<std::string> rules;
+    for (const auto &rule : readStrings(L"RemoteOff")) rules.push_back(std::filesystem::path(rule).u8string());
+    o.off = turnedOff(rules, MEOWPUUT_BUILD);
+    o.picture = read(L"CandidatePicture", 1) != 0 && !(o.skin == CandidateSkin::Home && isOff(o.off, "home-scene"));
     o.modeHint = read(L"ModeHint", 1) != 0;
 }
 
@@ -678,7 +682,7 @@ struct CandidateWindow::Impl {
     void wearPack() {
         std::filesystem::path file;
         if (options.skin == CandidateSkin::Pack)
-            file = SkinPack::newest({PetLedger::defaultDirectory() / L"Skins", std::filesystem::path(assetDir).parent_path() / L"Skins"}, options.pack);
+            file = SkinPack::newest({PetLedger::defaultDirectory() / L"Skins", std::filesystem::path(assetDir).parent_path() / L"Skins"}, options.pack, options.off);
         if (file != packFile) {
             pack = file.empty() ? nullptr : SkinPack::open(file);
             packFile = std::move(file);

@@ -36,8 +36,9 @@ class SkinPack {
 public:
     static constexpr float kBleed = MP_CAND_SKIN_BLEED; // a plate's picture goes this far past its box
 
-    // `<id>-<revision>-<hash>.mpskinb`, the highest revision there is; empty: none.
-    static std::filesystem::path newest(const std::vector<std::filesystem::path> &folders, const std::string &id);
+    // `<id>-<revision>-<hash>.mpskinb`, the highest revision that is not `off` (RemoteOff.h); empty: none.
+    static std::filesystem::path newest(const std::vector<std::filesystem::path> &folders, const std::string &id,
+                                        const std::vector<std::string> &off);
     // Null: no such file, or the package is refused.
     static std::unique_ptr<SkinPack> open(const std::filesystem::path &file);
 

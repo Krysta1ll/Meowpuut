@@ -61,7 +61,8 @@ mkdir -p "$OUT/obj"
 UI=Windows/UI
 WARN=(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Werror)
 # MEOWPUUT_GLYPH: the journey's places (mp_glyph_place_of_characters), the `glyph` feature of meowpuut-app-ffi built above.
-DEFS=(-DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DMEOWPUUT_GLYPH=1)
+DEFS=(-DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DMEOWPUUT_GLYPH=1
+      -DMEOWPUUT_BUILD="$(sed -n 's/^BUILD_ID=26A0*//p' scripts/package-windows.sh)")
 objects=()
 for src in "$UI/Blur.cpp" "$UI/CandidateLayout.cpp" "$UI/GlassShape.cpp" "$UI/Scene.cpp" \
            "$UI/PixelType.cpp" Windows/CandidateList.cpp "$UI/SvgSnapshot.cpp" "$UI/Theme.cpp" "$UI/CandidateWindow.cpp" "$UI/SkinPack.cpp" "$UI/Voyage.cpp" Windows/Session.cpp Windows/Keyboard.cpp Windows/PetLedger.cpp \

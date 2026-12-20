@@ -1,5 +1,7 @@
 #include "SkinPack.h"
 
+#include "RemoteOff.h"
+
 #include <atomic>
 #include <cmath>
 #include <fstream>
@@ -42,8 +44,10 @@ std::vector<PackSlice> slices(const PackPicture &p, float width, float height) {
     return out;
 }
 
-std::filesystem::path SkinPack::newest(const std::vector<std::filesystem::path> &folders, const std::string &id) {
+std::filesystem::path SkinPack::newest(const std::vector<std::filesystem::path> &folders, const std::string &id,
+                                       const std::vector<std::string> &off) {
     std::filesystem::path best;
+    if (isOff(off, "signed-skins")) return best;
     unsigned long highest = 0;
     for (const auto &folder : folders) {
         std::error_code ec;
@@ -53,7 +57,7 @@ std::filesystem::path SkinPack::newest(const std::vector<std::filesystem::path> 
             const auto first = name.find('-'), second = name.find('-', first + 1);
             if (first == std::string::npos || second == std::string::npos || name.substr(0, first) != id) continue;
             const unsigned long revision = std::strtoul(name.c_str() + first + 1, nullptr, 10);
-            if (revision <= highest) continue;
+            if (revision <= highest || isOff(off, "skin/" + id + "@" + std::to_string(revision))) continue;
             highest = revision;
             best = it->path();
         }

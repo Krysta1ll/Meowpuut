@@ -155,7 +155,8 @@ RUST_NATIVE=$(cargo rustc --locked --manifest-path Engine/closed/Cargo.toml --ta
 MW="$OUT/mingw"
 rm -rf "$MW"
 mkdir -p "$MW/obj"
-DEFS=(-DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DMEOWPUUT_GLYPH=1)
+DEFS=(-DUNICODE -D_UNICODE -DNOMINMAX -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DMEOWPUUT_GLYPH=1
+      -DMEOWPUUT_BUILD="$(sed -n 's/^BUILD_ID=26A0*//p' scripts/package-windows.sh)")
 objects=()
 for src in "${PORTABLE[@]}" "$UI/PixelType.cpp" "$UI/CandidateWindow.cpp" "$UI/SkinPack.cpp" "$UI/Voyage.cpp" Windows/CandidateList.cpp Windows/Session.cpp Windows/Keyboard.cpp Windows/PetLedger.cpp Windows/Preview/PreviewApp.cpp; do
   obj="$MW/obj/$(basename "${src%.cpp}").o"

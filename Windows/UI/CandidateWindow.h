@@ -39,6 +39,7 @@ struct CandidateWindowOptions {
     CandidateTextSize textSize = CandidateTextSize::Standard;
     CandidateSkin skin = CandidateSkin::Paper;
     std::string pack;             // the id of CandidateSkin::Pack; the window is 字景 when its package is missing or refused
+    std::vector<std::string> off; // the features turned off from afar (RemoteOff.h)
     unsigned count = 7;           // candidates in the closed row: 5, 7 or 9
     bool vertical = false;        // the closed row runs down
     bool pixel = false;           // 字景's candidates in 俐方體

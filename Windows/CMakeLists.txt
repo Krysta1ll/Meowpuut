@@ -71,6 +71,10 @@ if(WIN32)
     target_link_libraries(MeowpuutCandidateWindow PUBLIC MeowpuutCandidateLayout MeowpuutWindowsSession d2d1 dwrite windowscodecs ole32 uuid
                           user32 gdi32 advapi32)
     target_compile_definitions(MeowpuutCandidateWindow PUBLIC UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+    # This build's number, which the emergency switches name (UI/RemoteOff.h).
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/package-windows.sh" MEOWPUUT_BUILD REGEX "^BUILD_ID=26A")
+    string(REGEX REPLACE "^BUILD_ID=26A0*" "" MEOWPUUT_BUILD "${MEOWPUUT_BUILD}")
+    target_compile_definitions(MeowpuutCandidateWindow PRIVATE MEOWPUUT_BUILD=${MEOWPUUT_BUILD})
     if(MSVC)
         target_compile_options(MeowpuutCandidateWindow PRIVATE /utf-8 /W4 $<$<CONFIG:Release>:/GL /Gw /Gy>)
     endif()
