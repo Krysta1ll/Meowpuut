@@ -25,14 +25,12 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace meowpuut::ui {
 
 enum class ToneSetting { System, Light, Dark };
-
-// 字景, paper in an ink frame with the place the journey has reached (the default), or the glass with the cats.
-enum class CandidateSkin { Glass = 0, Paper = 1 };
 
 struct CandidateWindowOptions {
     GlassShape shape = GlassShape::Capsule;
@@ -43,17 +41,28 @@ struct CandidateWindowOptions {
     unsigned count = 7;           // candidates in the closed row: 5, 7 or 9
     bool vertical = false;        // the closed row runs down
     bool pixel = false;           // 字景's candidates in 俐方體
-    bool picture = true;          // 字景's place at the right end
+    bool picture = true;          // what is at the right end: 字景's place, the flight, 聖誕's cats
     bool modeHint = true;         // 中 or 英 by the caret when they change places
-    bool festivalOutfits = true;  // docs/FESTIVALS.md; off shows the plain cats
     bool simplified = false;      // picks Microsoft YaHei UI and zh-CN shaping
     std::wstring assetDirectory;  // empty: "Assets" next to this module
 };
 
 // The settings the companion and the taskbar menu write (docs/SETTINGS.md): HKCU\\Software\\Meowpuut. The text
-// service reads them when a composition starts, so a change shows at the next one. The rest of `options` is kept.
+// service reads them when a composition starts, so a change shows at the next one, and a festival's skin goes on and
+// comes off between two words (docs/FESTIVALS.md), not under the person's eyes. The rest of `options` is kept.
 void loadCandidateSettings(CandidateWindowOptions &options);
 void saveCandidateTextSize(CandidateTextSize size);
+
+// The festival of the device's own date, for the taskbar menu.
+struct FestivalToday {
+    CandidateSkin skin;
+    std::wstring id; // what FestivalsSkipped keeps when the person would rather not wear it this time
+};
+std::optional<FestivalToday> festivalToday();
+bool festivalWorn(const FestivalToday &festival); // not skipped
+void wearFestival(const FestivalToday &festival, bool on);
+bool festivalOutfits(); // 節日自動換裝
+void saveFestivalOutfits(bool on);
 
 // Called from the window's message handler, on the window's thread.
 struct CandidateWindowCallbacks {
@@ -113,8 +122,6 @@ public:
     void refreshSystemTheme();
 
     HWND hwnd() const; // null after its owner was destroyed, until the next showNear()
-    // Title of the outfit in use, or empty.
-    std::wstring activeOutfitTitle() const;
 
 private:
     struct Impl;

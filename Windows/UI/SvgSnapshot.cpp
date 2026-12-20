@@ -54,8 +54,9 @@ std::string polyline(const std::vector<PointF> &pts) {
     return d.str();
 }
 
-const std::string &spriteHref(const SvgAssets &assets, Sprite sprite) {
-    return sprite == Sprite::Mimimo ? assets.mimimo : sprite == Sprite::Momo ? assets.momo : assets.ornament;
+std::string spriteHref(const SvgAssets &assets, Sprite sprite) {
+    const auto it = assets.images.find(spriteFile(sprite));
+    return it == assets.images.end() ? std::string() : it->second;
 }
 
 std::string matrix(const Affine &m) {
@@ -212,7 +213,7 @@ private:
             body_ << paint("fill", c.paint) << "/>\n";
             break;
         case Kind::Image: {
-            const std::string &href = spriteHref(assets_, c.sprite);
+            const std::string href = spriteHref(assets_, c.sprite);
             if (href.empty()) break;
             body_ << "<g transform=\"" << matrix(c.transform) << "\">";
             if (c.blur > 0 || c.tint.a > 0) body_ << "<g filter=\"url(#" << imageFilter(c) << ")\">";

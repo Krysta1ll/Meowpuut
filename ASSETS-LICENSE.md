@@ -18,10 +18,10 @@
 - `assets/brand/`（App 圖示、標誌、角色素材與參考圖）
 - `assets/screenshots/`
 - `assets/festivals/`
-- `Resources/Cats/`、`Resources/Festivals/`
+- `Resources/Cats/`、`Resources/Christmas/`
 - `iOS/Keyboard/Cats.xcassets/`、`iOS/MobileSkinArt.xcassets/`、`iOS/Festivals.xcassets/`
 - `Android/app/src/main/res/drawable-nodpi/` 裡的 `cat_*`、`centenary_*`、`ic_launcher_*`，以及 `Android/app/src/main/assets/festivals/` 裡的圖片
-- `Windows/UI/Assets/` 裡的圖片（含 `festivals/`）
+- `Windows/UI/Assets/` 裡的圖片
 - `Companion/src/art/`、`Companion/src/assets/achievements/`、`Companion/src-tauri/icons/`、`Companion/shots/`
 - `Desk/shots/`
 - `docs/images/`

@@ -9,10 +9,10 @@
 //   scripts/build-windows-check.sh   (builds this tool and converts to PNG)
 #include "../../CandidateList.h"
 #include "CandidateLayout.h"
-#include "Festival.h"
 #include "Scene.h"
 #include "SvgSnapshot.h"
 #include "Theme.h"
+#include "Voyage.h"
 
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
@@ -100,7 +100,7 @@ std::string dataUri(const std::string &path) {
 }
 
 // A place 字景 has reached, as the window lays it in: one pixel of the core's picture to a point.
-std::string pictureUri(const CandidateLayout &L, bool dark, std::uint32_t place, float hour) {
+std::string pictureUri(const CandidateLayout &L, bool dark, std::uint32_t place, float hour, const MPVoyageMoment &moment) {
     if (!L.picture) return {};
     const auto w = static_cast<std::uint32_t>(std::lround(L.picture->width - (L.pictureBeside ? 1 : 0)));
     const auto h = static_cast<std::uint32_t>(std::lround(L.picture->height - (L.pictureBeside ? 0 : 1)));
@@ -110,7 +110,14 @@ std::string pictureUri(const CandidateLayout &L, bool dark, std::uint32_t place,
     scene.hour = hour;
     scene.time = 2;
     std::vector<std::uint32_t> pixels(static_cast<std::size_t>(w) * h);
-    mp_cand_picture(&scene, w, h, pixels.data());
+    if (L.skin == CandidateSkin::Home) {
+        Voyage flight(static_cast<int>(w), static_cast<int>(h));
+        flight.begin(moment);
+        flight.draw(1e9);
+        pixels = flight.picture();
+    } else {
+        mp_cand_picture(&scene, w, h, pixels.data());
+    }
     CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
     // Four pixels to a point, so rsvg-convert does not smooth the picture.
     constexpr std::uint32_t k = 4;
@@ -154,12 +161,12 @@ struct Scenario {
     float hour = 15;
     std::optional<std::size_t> hovered = std::nullopt, pressed = std::nullopt;
     float reaction = 0;                   // how far both cats are through their answer to a click
-    std::shared_ptr<const FestivalArt> festival = nullptr;
+    MPVoyageMoment moment{};              // of 「回家」
 };
 
 CandidateFrame glass() {
     CandidateFrame frame;
-    frame.paper = false;
+    frame.skin = CandidateSkin::Glass;
     return frame;
 }
 
@@ -185,14 +192,14 @@ std::string onPage(const std::string &window, SizeF size, bool dark, float scale
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 3 && argc != 5) {
-        std::fprintf(stderr, "usage: render_previews <Windows/UI/Assets> <output dir> [<festivals dir> <YYYY-MM-DD or theme id>]\n");
+    if (argc != 3) {
+        std::fprintf(stderr, "usage: render_previews <Windows/UI/Assets> <output dir>\n");
         return 2;
     }
     const std::string assets = argv[1], out = argv[2];
     SvgAssets svgAssets;
-    svgAssets.mimimo = dataUri(assets + "/" + catArt(Cat::Mimimo).image);
-    svgAssets.momo = dataUri(assets + "/" + catArt(Cat::Momo).image);
+    for (Sprite sprite : {Sprite::Mimimo, Sprite::Momo, Sprite::WinterMimimo, Sprite::WinterMomo, Sprite::SnowLeft, Sprite::Snow, Sprite::SnowRight})
+        svgAssets.images[spriteFile(sprite)] = dataUri(assets + "/" + spriteFile(sprite));
 
     std::vector<Scenario> scenarios;
     for (auto appearance : {Appearance::Light, Appearance::Dark}) {
@@ -237,7 +244,7 @@ int main(int argc, char **argv) {
     for (auto [name, size] : {std::pair{"small", CandidateTextSize::Small}, {"large", CandidateTextSize::Large}})
         for (bool paper : {true, false}) {
             Scenario sized{std::string(paper ? "light-paper-" : "light-capsule-") + name, kSushi};
-            sized.frame.paper = paper;
+            sized.frame.skin = paper ? CandidateSkin::Paper : CandidateSkin::Glass;
             sized.frame.size = size;
             scenarios.push_back(sized);
         }
@@ -262,39 +269,30 @@ int main(int argc, char **argv) {
         scenarios.push_back(contrast);
     }
 
-    // Optional festival check: the theme worn on a date, or one theme by id,
-    // with its dressed cats, its ornament cluster and its capsule colours.
-    std::optional<FestivalTheme> festivalTheme;
-    SvgAssets festivalAssets;
-    if (argc == 5) {
-        const std::string dir = argv[3];
-        std::ifstream in(dir + "/festivals.json", std::ios::binary);
-        const std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        std::string error;
-        const auto manifest = parseFestivalManifest(json, &error);
-        const FestivalTheme *worn = nullptr;
-        for (const auto &theme : manifest.themes)
-            if (theme.id == argv[4]) worn = &theme;
-        LocalDate day;
-        if (!worn && parseLocalDate(argv[4], day)) worn = wornTheme(manifest, day, FestivalWardrobe{});
-        if (!worn) { std::fprintf(stderr, "no festival for %s (%s)\n", argv[4], error.c_str()); return 1; }
-        festivalTheme = *worn;
-        festivalAssets.mimimo = dataUri(dir + "/" + worn->mimimo.image + ".png");
-        festivalAssets.momo = dataUri(dir + "/" + worn->momo.image + ".png");
-        festivalAssets.ornament = dataUri(dir + "/" + worn->rightImage + ".png");
-        const auto art = festivalArt(*worn);
-        scenarios.clear();
-        for (auto [appearance, shape] : {std::pair{Appearance::Light, GlassShape::Capsule}, {Appearance::Dark, GlassShape::Capsule},
-                                         {Appearance::Light, GlassShape::Wave}, {Appearance::Dark, GlassShape::Cloud}}) {
-            Scenario festival{"festival-" + worn->id + "-" + (appearance == Appearance::Light ? "light-" : "dark-") + glassShapeName(shape),
-                              kSushi, appearance, glass(), shape};
-            festival.festival = art;
-            scenarios.push_back(festival);
-        }
-        Scenario panel{"festival-" + worn->id + "-light-open", kSushi, Appearance::Light, glass()};
-        panel.open = true;
-        panel.festival = art;
-        scenarios.push_back(panel);
+    // 聖誕, and 「回家」 (always by night) on each of its days.
+    for (auto appearance : {Appearance::Light, Appearance::Dark}) {
+        Scenario row{std::string(appearance == Appearance::Dark ? "dark" : "light") + "-christmas", kSushi, appearance};
+        row.frame.skin = CandidateSkin::Christmas;
+        row.hovered = 2;
+        Scenario open = row, column = row, one = row;
+        open.name += "-open";
+        open.open = true;
+        column.name += "-vertical";
+        column.frame.vertical = true;
+        one.name += "-single";
+        one.words = kOne;
+        for (const auto &s : {row, open, column, one}) scenarios.push_back(s);
+    }
+    const MPVoyageMoment moments[] = {{2026, 12, 28, 0, 12 * 3600.0}, {2026, 12, 29, 0, 20 * 3600.0}, {2026, 12, 30, 0, 14 * 3600.0},
+                                      {2026, 12, 31, 0, 20 * 3600.0}, {2027, 1, 1, 0, 9 * 3600.0}};
+    for (const auto &moment : moments) {
+        Scenario row{"home-" + std::to_string(moment.day), kSushi, Appearance::Dark};
+        row.frame.skin = CandidateSkin::Home;
+        row.moment = moment;
+        scenarios.push_back(row);
+        row.name += "-open";
+        row.open = true;
+        scenarios.push_back(row);
     }
 
     for (const char *file : {"pixel_a.ttf", "pixel_b.otf"}) {
@@ -321,8 +319,8 @@ int main(int argc, char **argv) {
         }
         const bool dark = s.appearance == Appearance::Dark;
         CandidateViewModel model;
-        model.paper = s.frame.paper;
-        model.type = CandidateType::of(s.frame.paper, s.pixel, s.frame.size, 2);
+        model.skin = s.frame.skin;
+        model.type = CandidateType::of(glyph(s.frame.skin), s.pixel, s.frame.size, 2);
         CandidateList list;
         list.setInput(s.zhuyin, false);
         list.configure(candidateOptions(s.frame), model.type, measurer);
@@ -332,38 +330,33 @@ int main(int argc, char **argv) {
         model.list = list.layout();
         model.size = s.frame.size;
         model.shape = s.shape;
-        model.decorations = !s.frame.paper && !s.highContrast;
+        model.decorations = s.frame.skin == CandidateSkin::Glass && !s.highContrast;
         model.hovered = s.hovered;
         model.pressed = s.pressed;
-        model.festival = s.festival;
         for (Cat cat : {Cat::Mimimo, Cat::Momo}) model.reactions[static_cast<int>(cat)] = catReaction(cat, s.reaction);
         const auto layout = layoutCandidates(model);
         // High contrast uses the colours of Windows' "Night sky" theme.
         const Color window = Color::rgb(0x000000), text = Color::rgb(0xFFFFFF), chosen = Color::rgb(0xD6B4FD),
                     chosenText = Color::rgb(0x2B2B2B), gray = Color::rgb(0xA6A6A6);
-        Theme theme = s.frame.paper ? makePaperTheme(s.appearance, s.highContrast, window, text, chosen, chosenText, gray)
+        const Theme theme = s.frame.skin != CandidateSkin::Glass ? makePaperTheme(s.appearance, s.frame.skin == CandidateSkin::Christmas, s.highContrast, window, text, chosen, chosenText, gray)
                                     : makeTheme(s.appearance, s.palette, s.transparency, s.highContrast, window, text, chosen, chosenText, gray);
-        if (festivalTheme) applyFestivalPill(theme, *festivalTheme);
         const Scene scene = buildScene(layout, model, theme);
-        // A dressed scene takes the festival's cats; the cluster is the festival's either way.
-        SvgAssets pictures = scene.dressed ? festivalAssets : svgAssets;
-        pictures.ornament = festivalAssets.ornament;
-        pictures.picture = pictureUri(layout, dark, static_cast<std::uint32_t>(s.place), s.hour);
+        SvgAssets pictures = svgAssets;
+        pictures.picture = pictureUri(layout, dark, static_cast<std::uint32_t>(s.place), s.hour, s.moment);
         write(s.name, scene, pictures, dark);
     }
-    if (!festivalTheme)
-        for (auto appearance : {Appearance::Light, Appearance::Dark})
-            for (bool english : {false, true}) {
-                ModeHint note;
-                note.big = english ? "英" : "中";
-                note.small = english ? "" : "注音";
-                note.bigFace = {18, true, false};
-                note.smallFace = CandidateType::of(true, false, CandidateTextSize::Standard, 2).small;
-                note.bigWidth = measurer->measure(note.big, note.bigFace);
-                note.smallWidth = measurer->measure(note.small, note.smallFace);
-                const bool dark = appearance == Appearance::Dark;
-                write(std::string(dark ? "dark" : "light") + "-hint-" + (english ? "english" : "chinese"),
-                      buildModeHint(note, makePaperTheme(appearance, false)), {}, dark);
-            }
+    for (auto appearance : {Appearance::Light, Appearance::Dark})
+        for (bool english : {false, true}) {
+            ModeHint note;
+            note.big = english ? "英" : "中";
+            note.small = english ? "" : "注音";
+            note.bigFace = {18, true, false};
+            note.smallFace = CandidateType::of(true, false, CandidateTextSize::Standard, 2).small;
+            note.bigWidth = measurer->measure(note.big, note.bigFace);
+            note.smallWidth = measurer->measure(note.small, note.smallFace);
+            const bool dark = appearance == Appearance::Dark;
+            write(std::string(dark ? "dark" : "light") + "-hint-" + (english ? "english" : "chinese"),
+                  buildModeHint(note, makePaperTheme(appearance, false, false)), {}, dark);
+        }
     return 0;
 }

@@ -2009,6 +2009,16 @@ HRESULT ModeButton::InitMenu(ITfMenu *menu) {
                           nullptr, nullptr, label, static_cast<ULONG>(lstrlenW(label)), nullptr);
     }
     menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);
+    // 節日: this one on or off while it lasts, and whether any goes on by itself.
+    const bool outfits = ui::festivalOutfits();
+    if (const auto festival = ui::festivalToday(); festival && outfits) {
+        const bool christmas = festival->skin == ui::CandidateSkin::Christmas;
+        const wchar_t *wear = simplified ? (christmas ? L"穿“圣诞”" : L"穿“回家”") : christmas ? L"穿「聖誕」" : L"穿「回家」";
+        menu->AddMenuItem(8, ui::festivalWorn(*festival) ? TF_LBMENUF_CHECKED : 0, nullptr, nullptr, wear, static_cast<ULONG>(lstrlenW(wear)), nullptr);
+    }
+    const wchar_t *dress = simplified ? L"节日自动换装" : L"節日自動換裝";
+    menu->AddMenuItem(9, outfits ? TF_LBMENUF_CHECKED : 0, nullptr, nullptr, dress, static_cast<ULONG>(lstrlenW(dress)), nullptr);
+    menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);
     const wchar_t *clear = simplified ? L"清除打字记录…" : L"清除打字紀錄…";
     menu->AddMenuItem(7, 0, nullptr, nullptr, clear, static_cast<ULONG>(lstrlenW(clear)), nullptr);
     return S_OK;
@@ -2019,6 +2029,10 @@ HRESULT ModeButton::OnMenuSelect(UINT id) {
         if (owner_ && id == 6) owner_->toggleMixedJapanese();
         if (owner_ && id >= 3 && id <= 5) owner_->chooseCandidateTextSize(static_cast<ui::CandidateTextSize>(id - 3));
         if (owner_ && id == 7) owner_->askClearLedger();
+        // The next word wears it (readSettings).
+        if (id == 8)
+            if (const auto festival = ui::festivalToday()) ui::wearFestival(*festival, !ui::festivalWorn(*festival));
+        if (id == 9) ui::saveFestivalOutfits(!ui::festivalOutfits());
     } catch (...) {
     }
     return S_OK;

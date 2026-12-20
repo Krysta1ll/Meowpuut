@@ -2,7 +2,6 @@
 //   c++ -std=c++17 -I Windows/UI Windows/UI/*.cpp Windows/UI/tests/layout_test.cpp -o layout_test && ./layout_test
 #include "Blur.h"
 #include "CandidateLayout.h"
-#include "Festival.h"
 #include "Scene.h"
 #include "SvgSnapshot.h"
 #include "Theme.h"
@@ -55,7 +54,7 @@ const std::vector<std::string> kWords = {"你好", "妳好", "你好呀", "擬�
 
 CandidateViewModel sample(bool open = false, std::size_t selected = 0) {
     CandidateViewModel m;
-    m.paper = false;
+    m.skin = CandidateSkin::Glass;
     m.type = CandidateType::of(false, false, CandidateTextSize::Standard, 1);
     m.list = listOf(kWords, open, selected);
     m.list.cells.back().japanese = true;
@@ -65,7 +64,7 @@ CandidateViewModel sample(bool open = false, std::size_t selected = 0) {
 
 CandidateViewModel paperSample(bool open = false) {
     auto m = sample(open);
-    m.paper = true;
+    m.skin = CandidateSkin::Paper;
     m.type = CandidateType::of(true, false, CandidateTextSize::Standard, 1);
     m.list.picture = RectF{m.list.size.width, 0, 84, m.list.size.height};
     m.list.size.width += 84;
@@ -170,14 +169,14 @@ void testPaper() {
     for (bool open : {false, true}) {
         const auto model = paperSample(open);
         const auto L = layoutCandidates(model);
-        CHECK(L.cats.empty() && !L.ornament);
+        CHECK(L.cats.empty());
         CHECK(L.ground.width == model.list.size.width && L.ground.height == model.list.size.height);
         CHECK(L.picture && L.pictureBeside);
         if (!L.picture) continue;
         // The picture stays inside the frame and clear of the words.
         CHECK(L.picture->right() <= L.ground.right() - 1 && L.picture->y >= L.ground.y + 1 && L.picture->bottom() <= L.ground.bottom() - 1);
         for (const auto &c : L.list.cells) CHECK(!c.frame.intersects(*L.picture));
-        const auto scene = buildScene(L, model, makePaperTheme(Appearance::Light, false));
+        const auto scene = buildScene(L, model, makePaperTheme(Appearance::Light, false, false));
         CHECK(count(scene, DrawCommand::Kind::Picture) == 1 && count(scene, DrawCommand::Kind::Image) == 0);
     }
     const auto outline = steppedOutline({10, 10, 100, 40});
@@ -404,7 +403,7 @@ void testScene() {
     // Half way through opening, the words are faded inside a clip that closes again.
     auto opening = paperSample(true);
     opening.motion = {ListChange::Open, 0.5f, 40, {}, false};
-    const auto unrolling = buildScene(layoutCandidates(opening), opening, makePaperTheme(Appearance::Dark, false));
+    const auto unrolling = buildScene(layoutCandidates(opening), opening, makePaperTheme(Appearance::Dark, false, false));
     CHECK(count(unrolling, DrawCommand::Kind::PushClipRect) == count(unrolling, DrawCommand::Kind::PopClip));
     CHECK(unrolling.commands.front().kind == DrawCommand::Kind::PushClipRect);
 }
@@ -495,135 +494,27 @@ void testShadowMask() {
     CHECK(px[(20 * 40 + 34) * 4] > 195 && px[(20 * 40 + 4) * 4] == 0);
     CHECK(px[(20 * 40 + 20) * 4] > 60 && px[(20 * 40 + 20) * 4] < 140);
 }
-std::string readFile(const std::string &path) {
-    std::ifstream in(path, std::ios::binary);
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-}
-
-// The repository root, from this file's path.
-std::string repoRoot() {
-    const std::string file = __FILE__;
-    const auto at = file.rfind("Windows/UI/tests/");
-    return at == std::string::npos ? std::string() : file.substr(0, at); // "" when compiled from the root
-}
-
-LocalDate date(const std::string &text) {
-    LocalDate d;
-    parseLocalDate(text, d);
-    return d;
-}
-
-// The same cases as iOS/tests/FestivalsTests.swift and Android's LogicTest.
-void testFestivals() {
-    const std::string root = repoRoot();
-    std::string error;
-    const auto fixture = parseFestivalManifest(readFile(root + "Windows/UI/tests/festivals/fixture.json"), &error);
-    CHECK(fixture.themes.size() == 4 && fixture.leadDays == 7 && !error.empty());
-    CHECK(fixture.themes.size() == 4 && fixture.themes[0].id == "alpha" && fixture.themes[1].id == "beta" &&
-          fixture.themes[2].id == "gamma" && fixture.themes[3].id == "delta");
-    if (fixture.themes.size() != 4) return;
-    const auto &alpha = fixture.themes[0];
-    CHECK(alpha.trim.caps.left == 70 && alpha.trim.caps.right == 70 && alpha.trim.safeText.left == 90);
-    CHECK(alpha.momo.image == "alpha_momo" && alpha.ja == "\xE3\x82\xA2\xE3\x83\xAB\xE3\x83\x95\xE3\x82\xA1");
-    CHECK(alpha.days.size() == 1 && alpha.days[0].first.key() == 20270205 && alpha.days[0].main.key() == 20270206 &&
-          alpha.days[0].last.key() == 20270212);
-    CHECK(alpha.colors.dark.size() == 2 && alpha.colors.dark[1] == "#990000");
-
-    const auto worn = [&](const char *day, const FestivalWardrobe &wardrobe) {
-        const auto *theme = wornTheme(fixture, date(day), wardrobe);
-        return theme ? theme->id : std::string("-");
-    };
-    const FestivalWardrobe all;
-    const char *days[] = {"2027-01-28", "2027-01-29", "2027-02-02", "2027-02-06", "2027-02-07", "2027-02-09",
-                          "2027-02-10", "2027-02-12", "2027-02-13", "2027-02-14", "2027-02-15"};
-    const char *want[] = {"-", "alpha", "alpha", "alpha", "alpha", "delta", "alpha", "alpha", "beta", "gamma", "-"};
-    for (int i = 0; i < 11; ++i) CHECK(worn(days[i], all) == want[i]);
-    CHECK(worn("2027-02-13", {true, {"beta"}}) == "gamma" && worn("2027-02-14", {true, {"beta"}}) == "gamma");
-    CHECK(worn("2027-02-06", {true, {"alpha"}}) == "delta" && worn("2027-02-06", {false, {}}) == "-");
-    const auto met = [&](const char *since, const char *today) {
-        std::string ids;
-        for (const auto *theme : metThemes(fixture, date(since), date(today))) ids += theme->id + " ";
-        return ids;
-    };
-    CHECK(met("2027-02-01", "2027-02-01") == "alpha " && met("2027-02-01", "2027-02-07") == "alpha beta gamma delta ");
-    CHECK(met("2027-02-13", "2027-02-13") == "beta gamma " && met("2027-03-01", "2028-02-07") == "beta ");
-
-    // Every day of 2026-2030 against the file the Swift tests write.
-    const auto shipped = parseFestivalManifest(readFile(root + "Windows/UI/Assets/festivals/festivals.json"));
-    CHECK(shipped.themes.size() == 24);
-    std::ifstream lines(root + "Windows/UI/tests/festivals/worn-2026-2030.txt");
-    std::string line;
-    std::getline(lines, line);
-    FestivalWardrobe some;
-    {
-        std::istringstream ids(line.substr(line.find(": ") + 2));
-        for (std::string id; ids >> id;) some.skipped.insert(id);
+// 聖誕: the snow runs along the whole edge and the cats stay on the card, clear of the words.
+void testWinter() {
+    for (bool open : {false, true}) {
+        auto model = paperSample(open);
+        model.skin = CandidateSkin::Christmas;
+        model.list.size.width += kWinterSeats - model.list.picture->width;
+        model.list.picture->width = kWinterSeats;
+        const auto L = layoutCandidates(model);
+        CHECK(!L.picture && L.winter[0] && L.winter[1] && L.ground.y >= kSnowOver);
+        if (!L.winter[0] || !L.winter[1]) continue;
+        CHECK(L.winter[1]->right() <= L.ground.right());
+        for (const auto &c : L.list.cells) CHECK(c.frame.right() <= L.winter[0]->x + 5);
+        const auto scene = buildScene(L, model, makePaperTheme(Appearance::Light, true, false));
+        CHECK(count(scene, DrawCommand::Kind::Picture) == 0 && count(scene, DrawCommand::Kind::Image) == 5);
+        // High contrast keeps the words and drops the snow.
+        CHECK(count(buildScene(L, model, makePaperTheme(Appearance::Light, true, true)), DrawCommand::Kind::Image) == 2);
+        // The pictures reach the snapshot by name.
+        SvgAssets assets;
+        assets.images[spriteFile(Sprite::Snow)] = "snow.png";
+        CHECK(renderSvg(scene, assets).find("snow.png") != std::string::npos);
     }
-    int compared = 0, wrong = 0;
-    while (std::getline(lines, line)) {
-        std::istringstream fields(line);
-        std::string day, a, b;
-        fields >> day >> a >> b;
-        const auto *x = wornTheme(shipped, date(day), all), *y = wornTheme(shipped, date(day), some);
-        if ((x ? x->id : "-") != a || (y ? y->id : "-") != b) {
-            if (++wrong <= 5) std::fprintf(stderr, "worn on %s differs\n", day.c_str());
-        }
-        ++compared;
-    }
-    CHECK(compared == 1826 && wrong == 0 && some.skipped.size() == 4);
-
-    // A festival day: the dressed pair at the ends, the cluster past the arrow, on every shape.
-    for (const auto &theme : shipped.themes) {
-        const auto art = festivalArt(theme);
-        CHECK(art != nullptr && art->rightWidth > 0);
-        if (!art) continue;
-        for (auto shape : {GlassShape::Capsule, GlassShape::Wave, GlassShape::Cloud}) {
-                    auto model = sample();
-            model.shape = shape;
-            model.festival = art;
-            const auto L = layoutCandidates(model);
-            CHECK(L.dressed && L.cats.size() == 2 && L.ornament && L.ornament->x > L.list.arrow->midX() && L.ornament->right() <= L.size.width);
-            model.seated = 2;  // 米米莫 is out on the desk: the dressed 莫莫 alone
-            const auto alone = layoutCandidates(model);
-            CHECK(alone.dressed && alone.cats.size() == 1 && alone.cats[0].cat == Cat::Momo);
-            model.seated = 3;
-            model.decorations = false;  // high contrast: no cats, no ornaments
-            const auto plain = layoutCandidates(model);
-            CHECK(!plain.dressed && !plain.ornament);
-        }
-    }
-
-    CHECK(parseFestivalManifest(R"({"version":1,"outfits":[]})").themes.empty());
-    CHECK(parseFestivalManifest("").themes.empty());
-    CHECK(parseFestivalManifest("{not json").themes.empty());
-    // Nesting deeper than the reader allows is refused, not followed.
-    const std::string deep = std::string(200, '[') + std::string(200, ']');
-    CHECK(parseFestivalManifest("{\"version\":2,\"leadDays\":7,\"x\":" + deep + ",\"themes\":[]}", &error).themes.empty());
-    LocalDate d;
-    CHECK(parseLocalDate("2028-02-29", d) && !parseLocalDate("2027-02-29", d) && !parseLocalDate("2027-13-01", d));
-    CHECK(dayNumber(date("1970-01-01")) == 0 && dayNumber(date("2028-03-01")) - dayNumber(date("2028-02-28")) == 2);
-    CHECK(!parseHexColor("C8463C") && parseHexColor("#c8463c"));
-
-    // The capsule takes the theme's light or dark pair.
-    auto theme = makeTheme(Appearance::Light, Palette::Rose, true, false);
-    applyFestivalPill(theme, alpha);
-    CHECK(std::fabs(theme.pillTop.r - 0xBB / 255.0f) < 1e-3f && std::fabs(theme.pillBottom.r - 0xAA / 255.0f) < 1e-3f);
-    auto dark = makeTheme(Appearance::Dark, Palette::Rose, true, false);
-    applyFestivalPill(dark, alpha);
-    CHECK(std::fabs(dark.pillBottom.r - 0x99 / 255.0f) < 1e-3f);
-    auto contrast = makeTheme(Appearance::Light, Palette::Rose, true, true);
-    const auto before = contrast.pillBottom.r;
-    applyFestivalPill(contrast, alpha);
-    CHECK(contrast.pillBottom.r == before);
-
-    // The cats' pictures reach the snapshot by name.
-    const auto model = sample();
-    const auto L = layoutCandidates(model);
-    SvgAssets assets;
-    assets.mimimo = "mimimo.png";
-    assets.momo = "momo.png";
-    const auto svg = renderSvg(buildScene(L, model, theme), assets);
-    CHECK(svg.find("mimimo.png") != std::string::npos && svg.find("momo.png") != std::string::npos);
 }
 } // namespace
 
@@ -639,7 +530,7 @@ int main() {
     testSvg();
     testPlacement();
     testShadowMask();
-    testFestivals();
+    testWinter();
     if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     std::puts("layout_test: all checks passed");
     return 0;

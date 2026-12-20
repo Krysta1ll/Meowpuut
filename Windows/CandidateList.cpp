@@ -33,17 +33,18 @@ MPCandOptions candidateOptions(const CandidateFrame &f) {
     o.number_gap = 5;
     o.paw = 13;
     o.bar = 28;
-    if (f.paper) {
-        o.picture = f.picture && !f.plain ? 84.0f : 0.0f;
+    if (f.skin != ui::CandidateSkin::Glass) {
+        const bool christmas = f.skin == ui::CandidateSkin::Christmas;
+        o.picture = !f.picture || f.plain ? 0.0f : christmas ? ui::kWinterSeats : 84.0f;
         o.height = pick(34, 40, 46);
         o.pad = 8;
         o.lead = 5;
-        o.trail = f.plain ? 5.0f : 2.0f;
+        o.trail = f.plain || christmas ? 5.0f : 2.0f;
     } else {
         o.height = pick(33, 35, 41);
         o.pad = 9;
         o.lead = 9;
-        o.trail = f.decorations ? 30.0f : 12.0f; // room for a festival's ornament
+        o.trail = f.decorations ? 30.0f : 12.0f; // the arrow stays clear of 莫莫's paws
     }
     return o;
 }

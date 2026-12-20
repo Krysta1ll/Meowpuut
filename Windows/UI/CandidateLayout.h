@@ -38,7 +38,7 @@ struct CandidateType {
     TextFace text, strong, small;
     // `pixelText`: the candidates too are in 俐方體, whose 12-pixel grid needs
     // whole multiples of 12 device pixels, so its size goes by `scale`.
-    static CandidateType of(bool paper, bool pixelText, CandidateTextSize size, float scale);
+    static CandidateType of(bool pixelSmall, bool pixelText, CandidateTextSize size, float scale);
     bool operator==(const CandidateType &o) const { return text == o.text && strong == o.strong && small == o.small; }
 };
 
@@ -85,13 +85,11 @@ struct CatReaction {
 // head, 莫莫 tilts hers.
 CatReaction catReaction(Cat cat, float t);
 
-// A festival day (Festival.h): the dressed cats as the bar seats them (behind
-// the glass, the edge across the chest, no paws in front) and the size of the
-// right end's ornament cluster in DIPs (0 for none).
-struct FestivalArt {
-    CatSprite mimimo{}, momo{};
-    float rightWidth = 0, rightHeight = 0;
-};
+// 字景, paper in an ink frame with the place the journey has reached; the glass with the cats on its edge; 聖誕, a plain
+// card with snow on its edge and the cats in their winter things; 「回家」, 字景 by night with the New Year flight.
+// The numbers are the setting's (docs/SETTINGS.md).
+enum class CandidateSkin { Glass = 0, Paper = 1, Christmas = 2, Home = 3 };
+constexpr bool glyph(CandidateSkin skin) { return skin == CandidateSkin::Paper || skin == CandidateSkin::Home; }
 
 // A transition under way: the new state is already there and takes keys, only
 // the eye is led to it. `t` is the eased way through, 1 when nothing moves.
@@ -107,7 +105,7 @@ struct CandidateViewModel {
     ListLayout list;
     CandidateType type;
     CandidateTextSize size = CandidateTextSize::Standard;
-    bool paper = true;                    // 字景; false: the glass
+    CandidateSkin skin = CandidateSkin::Paper;
     bool simplified = false;              // the tabs' names
     GlassShape shape = GlassShape::Capsule;
     bool decorations = true;              // the glass's cats; false in high contrast and over a full-screen game
@@ -119,13 +117,15 @@ struct CandidateViewModel {
     std::optional<std::size_t> hovered;   // item under the pointer
     std::optional<std::size_t> pressed;   // item under a held mouse button
     CatReaction reactions[2];             // indexed by Cat; the window sets them after a click
-    std::shared_ptr<const FestivalArt> festival;  // null on an ordinary day
     Motion motion;
 };
 
-// Clear space round the ground, for its shadows; 字景's and the glass's.
+// Clear space round the ground, for its shadows; 字景's, 聖誕's and the glass's.
 struct GroundMargin { float left, top, right, bottom; };
-constexpr GroundMargin kPaperMargin{16, 8, 16, 20}, kGlassMargin{14, 4, 14, 18};
+constexpr GroundMargin kPaperMargin{16, 8, 16, 20}, kSnowMargin{16, 10, 16, 20}, kGlassMargin{14, 4, 14, 18};
+// 聖誕: the room its cats take at the end of the row, a cat, the card's corners, and the snow, which stands
+// kSnowOver above the card.
+constexpr float kWinterSeats = 65, kWinterCat = 39, kCardCorner = 13, kSnowOver = 8, kSnowHeight = 17, kSnowEnd = 39;
 // The glass: room over it for the cats, its height at each text size, above
 // and below the words of the open panel, and the panel's corners.
 constexpr float kCatRoom = 32, kPanelInset = 5, kPanelCorner = 18;
@@ -139,7 +139,7 @@ struct CatArt {
     std::string image;             // file name in Assets
 };
 
-// The picture each cat is drawn with. A festival that brings its own sprite substitutes it here.
+// The picture each cat is drawn with on the glass.
 CatArt catArt(Cat cat);
 
 // One cat behind the glass with its paws over the top edge
@@ -155,13 +155,14 @@ struct CatPlacement {
 };
 
 struct CandidateLayout {
-    bool paper = true;
+    CandidateSkin skin = CandidateSkin::Paper;
     SizeF size;                    // window size in DIPs, shadow margins included
     RectF content;                 // the ground and the room kept for the cats: what must stay on screen
     RectF ground;                  // the paper, or the glass's rectangle
     ListLayout list;               // in window DIPs
     std::optional<RectF> picture;  // the picture inside the frame, its rule included
     bool pictureBeside = true;     // beside the words (the rule is its left edge), or under a column (its top edge)
+    std::optional<RectF> winter[2]; // 聖誕's cats, indexed by Cat
     float anchorX = 0;             // lines up with the caret: the first candidate's left edge
     // The glass only
     GlassShape shape = GlassShape::Capsule;
@@ -170,9 +171,6 @@ struct CandidateLayout {
     GlassOutline glass;
     bool decorations = false;
     std::vector<CatPlacement> cats; // in drawing order; a cat with no level seat is left out
-    std::shared_ptr<const FestivalArt> festival; // keeps the dressed sprites the cats point to
-    bool dressed = false;          // the cats are the festival's
-    std::optional<RectF> ornament; // the festival's cluster at the bar's right end
 };
 
 // Candidate and Tab: `index` is the item, or the tab's place in list.tabs.

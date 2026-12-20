@@ -43,7 +43,7 @@ endif()
 # Candidate window layout: portable C++17, no Windows headers. Shared by the
 # Direct2D window, the SVG snapshots and the layout test.
 add_library(MeowpuutCandidateLayout STATIC
-    UI/Blur.cpp UI/CandidateLayout.cpp UI/Festival.cpp UI/GlassShape.cpp UI/Scene.cpp UI/Theme.cpp)
+    UI/Blur.cpp UI/CandidateLayout.cpp UI/GlassShape.cpp UI/Scene.cpp UI/Theme.cpp)
 target_include_directories(MeowpuutCandidateLayout PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/UI")
 target_compile_features(MeowpuutCandidateLayout PUBLIC cxx_std_17)
 if(MSVC)
@@ -67,7 +67,7 @@ if(MSVC)
 endif()
 
 if(WIN32)
-    add_library(MeowpuutCandidateWindow STATIC UI/CandidateWindow.cpp UI/PixelType.cpp)
+    add_library(MeowpuutCandidateWindow STATIC UI/CandidateWindow.cpp UI/PixelType.cpp UI/Voyage.cpp)
     target_link_libraries(MeowpuutCandidateWindow PUBLIC MeowpuutCandidateLayout MeowpuutWindowsSession d2d1 dwrite windowscodecs ole32 uuid
                           user32 gdi32 advapi32)
     target_compile_definitions(MeowpuutCandidateWindow PUBLIC UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
@@ -92,9 +92,8 @@ if(WIN32)
     target_compile_options(MeowpuutCandidatePreview PRIVATE /utf-8 /W4)
     # The manifest comes from Preview.rc.
     set_target_properties(MeowpuutCandidatePreview PROPERTIES LINK_FLAGS "/MANIFEST:NO")
-    # Cat bitmaps and the festival manifest sit next to the executable. Copied
-    # afresh on every build: the art is regenerated without touching any source,
-    # and an outfit removed from the manifest must not stay behind.
+    # Cat bitmaps and fonts sit next to the executable. Copied afresh on every
+    # build: the art is regenerated without touching any source.
     add_custom_target(MeowpuutPreviewAssets ALL
         COMMAND ${CMAKE_COMMAND} -E remove_directory "$<TARGET_FILE_DIR:MeowpuutCandidatePreview>/Assets"
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/UI/Assets"

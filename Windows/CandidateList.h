@@ -15,12 +15,12 @@
 
 namespace meowpuut {
 
-// The sizes of the window in one skin: 字景 (`paper`) or the glass, with or without its cats.
+// The sizes of the window in one skin.
 struct CandidateFrame {
-    bool paper = true;
+    ui::CandidateSkin skin = ui::CandidateSkin::Paper;
     ui::CandidateTextSize size = ui::CandidateTextSize::Standard;
     bool vertical = false;
-    bool picture = true;      // 字景's place at the right end
+    bool picture = true;      // what is at the right end of 字景 (its place) and 聖誕 (the cats)
     bool decorations = true;  // the glass's cats
     bool plain = false;       // over a full-screen game
     float workWidth = 1920;   // of the display, in DIPs

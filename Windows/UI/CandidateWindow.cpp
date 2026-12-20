@@ -2,9 +2,9 @@
 #include "CandidateWindow.h"
 
 #include "Blur.h"
-#include "Festival.h"
 #include "PixelType.h"
 #include "Scene.h"
+#include "Voyage.h"
 
 #include <d2d1.h>
 #include <dwrite.h>
@@ -224,24 +224,6 @@ std::wstring moduleDirectory() {
     return slash == std::wstring::npos ? L"." : path.substr(0, slash);
 }
 
-// A small file as bytes; empty when it is missing, unreadable or over 1 MB.
-std::string readSmallFile(const std::wstring &path) {
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
-                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return {};
-    std::string bytes;
-    LARGE_INTEGER size;
-    size.QuadPart = 0;
-    if (GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart <= (1 << 20)) {
-        bytes.resize(static_cast<std::size_t>(size.QuadPart));
-        DWORD read = 0;
-        if (!ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr)) read = 0;
-        bytes.resize(read);
-    }
-    CloseHandle(file);
-    return bytes;
-}
-
 // DirectWrite text. One single-line layout per (face, text) is kept with its
 // width and baseline, so typing does not shape the same candidates again and
 // again. The candidate lists measure with it too, so it may outlive the window.
@@ -348,12 +330,15 @@ private:
     std::unordered_map<std::string, std::list<Entry>::iterator> index_;
 };
 
-enum TimerId : UINT_PTR { kCatFrame = 1, kMotion, kPicture, kHint };
+enum TimerId : UINT_PTR { kCatFrame = 1, kMotion, kPicture, kHint, kFlight };
 
 // The picture moves at this pace for this long after a key, then stands still.
 constexpr UINT kPictureMs = 83;
 constexpr ULONGLONG kPictureRun = 3000;
 constexpr UINT kHintMs = 1000;
+// 「回家」 is drawn this long at a time, and the keys waiting meanwhile go first.
+constexpr double kFlightSliceMs = 4;
+constexpr std::uint32_t kNight = 0xFF0E0F1Au;
 
 float motionMs(ListChange change) {
     switch (change) {
@@ -388,16 +373,75 @@ constexpr ULONGLONG kReactionMs = 600;
 SRWLOCK g_classLock = SRWLOCK_INIT;
 int g_classUsers = 0;
 
+
+const wchar_t kSettings[] = L"Software\\Meowpuut";
+
+void saveSetting(const wchar_t *name, DWORD type, const void *value, std::size_t size) {
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kSettings, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) return;
+    RegSetValueExW(key, name, 0, type, static_cast<const BYTE *>(value), static_cast<DWORD>(size));
+    RegCloseKey(key);
+}
+
+std::vector<std::wstring> skippedFestivals() {
+    DWORD size = 0;
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettings, L"FestivalsSkipped", RRF_RT_REG_MULTI_SZ, nullptr, nullptr, &size) != ERROR_SUCCESS) return {};
+    std::wstring all(size / sizeof(wchar_t), L'\0');
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettings, L"FestivalsSkipped", RRF_RT_REG_MULTI_SZ, nullptr, all.data(), &size) != ERROR_SUCCESS) return {};
+    std::vector<std::wstring> ids;
+    for (std::size_t at = 0, end; at < all.size() && (end = all.find(L'\0', at)) != std::wstring::npos && end > at; at = end + 1)
+        ids.push_back(all.substr(at, end - at));
+    return ids;
+}
+
 } // namespace
+
+std::optional<FestivalToday> festivalToday() {
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    std::int32_t year = 0;
+    switch (mp_cand_festival(now.wYear, now.wMonth, now.wDay, &year)) {
+    case 1: return FestivalToday{CandidateSkin::Christmas, L"christmas-" + std::to_wstring(year)};
+    case 2: return FestivalToday{CandidateSkin::Home, L"home-" + std::to_wstring(year)};
+    default: return std::nullopt;
+    }
+}
+
+bool festivalWorn(const FestivalToday &festival) {
+    const auto skipped = skippedFestivals();
+    return std::find(skipped.begin(), skipped.end(), festival.id) == skipped.end();
+}
+
+void wearFestival(const FestivalToday &festival, bool on) {
+    auto ids = skippedFestivals();
+    ids.erase(std::remove(ids.begin(), ids.end(), festival.id), ids.end());
+    if (!on) ids.push_back(festival.id);
+    std::wstring all;
+    for (const auto &id : ids) all.append(id).push_back(L'\0');
+    all.push_back(L'\0');
+    saveSetting(L"FestivalsSkipped", REG_MULTI_SZ, all.data(), all.size() * sizeof(wchar_t));
+}
+
+bool festivalOutfits() {
+    DWORD value = 1;
+    return !readDword(kSettings, L"FestivalOutfits", value) || value != 0;
+}
+
+void saveFestivalOutfits(bool on) {
+    const DWORD value = on ? 1 : 0;
+    saveSetting(L"FestivalOutfits", REG_DWORD, &value, sizeof value);
+}
 
 void loadCandidateSettings(CandidateWindowOptions &o) {
     const auto read = [](const wchar_t *name, DWORD missing) {
         DWORD value = 0;
-        return readDword(L"Software\\Meowpuut", name, value) ? value : missing;
+        return readDword(kSettings, name, value) ? value : missing;
     };
     const DWORD size = read(L"CandidateTextSize", static_cast<DWORD>(CandidateTextSize::Standard));
     o.textSize = size <= static_cast<DWORD>(CandidateTextSize::Large) ? static_cast<CandidateTextSize>(size) : CandidateTextSize::Standard;
-    o.skin = read(L"CandidateSkin", 1) == 0 ? CandidateSkin::Glass : CandidateSkin::Paper;
+    const DWORD skin = read(L"CandidateSkin", static_cast<DWORD>(CandidateSkin::Paper));
+    o.skin = skin <= static_cast<DWORD>(CandidateSkin::Home) ? static_cast<CandidateSkin>(skin) : CandidateSkin::Paper;
+    if (const auto festival = festivalToday(); festival && festivalOutfits() && festivalWorn(*festival)) o.skin = festival->skin;
     const DWORD count = read(L"CandidateCount", 7);
     o.count = count == 5 || count == 9 ? count : 7;
     o.vertical = read(L"CandidateDirection", 0) == 1;
@@ -408,11 +452,7 @@ void loadCandidateSettings(CandidateWindowOptions &o) {
 
 void saveCandidateTextSize(CandidateTextSize size) {
     const DWORD value = static_cast<DWORD>(size);
-    HKEY key = nullptr;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Meowpuut", 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS)
-        return;
-    RegSetValueExW(key, L"CandidateTextSize", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&value), sizeof value);
-    RegCloseKey(key);
+    saveSetting(L"CandidateTextSize", REG_DWORD, &value, sizeof value);
 }
 
 struct CandidateWindow::Impl {
@@ -472,6 +512,7 @@ struct CandidateWindow::Impl {
     bool pictureRunning = false;
     std::vector<std::uint32_t> picturePixels; // pictureW x pictureH, one per k device pixels
     int pictureW = 0, pictureH = 0;
+    std::unique_ptr<Voyage> flight;           // 「回家」 only, while the window is up
 
     // Device-dependent: dropped together when the target is lost.
     Com<ID2D1DCRenderTarget> rt;
@@ -488,11 +529,6 @@ struct CandidateWindow::Impl {
     D2D1_MATRIX_3X2_F base = identity(); // of an open PushFade
     std::vector<Com<ID2D1Layer>> layerPool; // reused across frames to avoid per-clip COM allocation
     std::size_t layerDepth = 0;
-
-    FestivalManifest manifest;
-    std::optional<FestivalTheme> festival;
-    std::shared_ptr<const FestivalArt> festivalLook;  // what the layout seats and draws for `festival`
-    LocalDate outfitDay;
 
     std::optional<std::size_t> hovered;
     Hit pressed;
@@ -528,7 +564,6 @@ struct CandidateWindow::Impl {
         }
         assetDir = options.assetDirectory.empty() ? moduleDirectory() + L"\\Assets" : options.assetDirectory;
         if (dwrite) text = std::make_shared<TextCache>(dwrite, PixelType::create(assetDir + L"\\fonts"), fontFamily(), locale());
-        loadManifest();
         readSystemTheme();
 
         WNDCLASSEXW wc{};
@@ -630,6 +665,7 @@ struct CandidateWindow::Impl {
     }
 
     bool dark() const {
+        if (options.skin == CandidateSkin::Home) return true; // always by night
         switch (options.tone) {
         case ToneSetting::Light: return false;
         case ToneSetting::Dark: return true;
@@ -638,55 +674,13 @@ struct CandidateWindow::Impl {
         return systemDark;
     }
 
-    bool paper() const { return options.skin == CandidateSkin::Paper; }
-
     Theme theme() const {
         const Appearance look = dark() ? Appearance::Dark : Appearance::Light;
-        if (paper())
-            return makePaperTheme(look, highContrast, sysColor(COLOR_WINDOW), sysColor(COLOR_WINDOWTEXT), sysColor(COLOR_HIGHLIGHT),
-                                  sysColor(COLOR_HIGHLIGHTTEXT), sysColor(COLOR_GRAYTEXT));
-        Theme t = makeTheme(look, options.palette, transparency && !compact, highContrast, sysColor(COLOR_WINDOW),
-                            sysColor(COLOR_WINDOWTEXT), sysColor(COLOR_HIGHLIGHT), sysColor(COLOR_HIGHLIGHTTEXT),
-                            sysColor(COLOR_GRAYTEXT));
-        if (outfitActive()) applyFestivalPill(t, *festival);
-        return t;
-    }
-
-    // --- festival outfits ---------------------------------------------------
-    void loadManifest() {
-        manifest = parseFestivalManifest(readSmallFile(assetDir + L"\\festivals\\festivals.json"));
-        outfitDay = {};
-        refreshOutfit();
-    }
-
-    // Picks the outfit for today; cheap when the date has not changed.
-    // Returns true if the active festival outfit changed.
-    bool refreshOutfit() {
-        SYSTEMTIME now{};
-        GetLocalTime(&now);
-        const LocalDate today{now.wYear, now.wMonth, now.wDay};
-        if (today.key() == outfitDay.key()) return false;
-        outfitDay = today;
-        const std::string prevId = festival ? festival->id : std::string();
-        const FestivalTheme *worn = wornTheme(manifest, today, FestivalWardrobe{});
-        if (worn) festival = *worn;
-        else festival.reset();
-        festivalLook = worn ? festivalArt(*worn) : nullptr;
-        const std::string nextId = festival ? festival->id : std::string();
-        return prevId != nextId;
-    }
-
-    bool outfitActive() const { return options.festivalOutfits && festival.has_value() && !paper() && !highContrast && !compact; }
-
-    // File behind a picture of the scene: a cat (catArt), or on a festival day
-    // the dressed cats and the ornament cluster.
-    std::wstring spritePath(Sprite sprite, bool dressed) const {
-        if (festival && (dressed || sprite == Sprite::Ornament)) {
-            const std::string &name = sprite == Sprite::Mimimo ? festival->mimimo.image
-                                      : sprite == Sprite::Momo ? festival->momo.image : festival->rightImage;
-            return assetDir + L"\\festivals\\" + widen(name) + L".png";
-        }
-        return assetDir + L"\\" + widen(catArt(sprite == Sprite::Mimimo ? Cat::Mimimo : Cat::Momo).image);
+        if (options.skin != CandidateSkin::Glass)
+            return makePaperTheme(look, options.skin == CandidateSkin::Christmas, highContrast, sysColor(COLOR_WINDOW),
+                                  sysColor(COLOR_WINDOWTEXT), sysColor(COLOR_HIGHLIGHT), sysColor(COLOR_HIGHLIGHTTEXT), sysColor(COLOR_GRAYTEXT));
+        return makeTheme(look, options.palette, transparency && !compact, highContrast, sysColor(COLOR_WINDOW),
+                         sysColor(COLOR_WINDOWTEXT), sysColor(COLOR_HIGHLIGHT), sysColor(COLOR_HIGHLIGHTTEXT), sysColor(COLOR_GRAYTEXT));
     }
 
     // --- bitmaps ------------------------------------------------------------
@@ -1124,7 +1118,7 @@ struct CandidateWindow::Impl {
             case Kind::Image: {
                 const auto moved = d2d(c.transform);
                 if (!c.transform.identity()) rt->SetTransform(&moved);
-                drawSprite(spritePath(c.sprite, scene.dressed), c.rect, c.opacity, c.blur, c.tint);
+                drawSprite(assetDir + L"\\" + widen(spriteFile(c.sprite)), c.rect, c.opacity, c.blur, c.tint);
                 if (!c.transform.identity()) rt->SetTransform(&base);
                 break;
             }
@@ -1142,23 +1136,24 @@ struct CandidateWindow::Impl {
     void layoutList() {
         const bool fresh = list->revision() != listRevision;
         if (fresh || stale) {
-            const bool decorations = !paper() && !highContrast && !compact;
+            const bool pixel = glyph(options.skin);
+            const bool decorations = options.skin == CandidateSkin::Glass && !highContrast && !compact;
             CandidateFrame frame;
-            frame.paper = paper();
+            frame.skin = options.skin;
             frame.size = options.textSize;
             frame.vertical = options.vertical;
             frame.picture = options.picture && !highContrast;
             frame.decorations = decorations;
             frame.plain = compact;
             frame.workWidth = static_cast<float>(work.right - work.left) / scale;
-            model.type = CandidateType::of(paper(), paper() && options.pixel, options.textSize, scale);
+            model.type = CandidateType::of(pixel, pixel && options.pixel, options.textSize, scale);
             list->configure(candidateOptions(frame), model.type, text);
             const ListLayout was = model.list;
             model.list = list->layout();
             listRevision = list->revision();
             stale = false;
             model.size = options.textSize;
-            model.paper = paper();
+            model.skin = options.skin;
             model.simplified = list->simplified();
             model.decorations = decorations; // none in the plain row, so nothing to pet or animate
             model.motion = {};
@@ -1175,11 +1170,11 @@ struct CandidateWindow::Impl {
                     listActs = list->acts();
                     act = list->act();
                     actAt = typedAt;
+                    if (flight) flight->react(act);
                 }
             }
         }
         model.shape = options.shape;
-        model.festival = outfitActive() ? festivalLook : nullptr;
         model.hovered = hovered;
         if (pressed.kind == HitKind::Candidate) model.pressed = pressed.index;
         else model.pressed.reset();
@@ -1198,7 +1193,7 @@ struct CandidateWindow::Impl {
                 ? catReaction(static_cast<Cat>(cat), static_cast<float>(now - petStart[cat]) / kReactionMs) : CatReaction{};
     }
 
-    // --- 字景's picture ----------------------------------------------------------------------------------
+    // --- the picture of 字景 and 「回家」 ----------------------------------------------------------------------------------
     // Whole device pixels a point, so its pixels stay square.
     int pictureScale() const { return std::max(1, static_cast<int>(std::lround(scale))); }
 
@@ -1216,6 +1211,8 @@ struct CandidateWindow::Impl {
         const Box box = pictureBox();
         const int k = pictureScale(), w = (box.x1 - box.x0 + k - 1) / k, h = (box.y1 - box.y0 + k - 1) / k;
         if (w <= 0 || h <= 0) return;
+        if (options.skin == CandidateSkin::Home) return renderFlight(w, h);
+        flight.reset();
         pictureW = w;
         pictureH = h;
         picturePixels.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
@@ -1232,6 +1229,41 @@ struct CandidateWindow::Impl {
         scene.act = still ? 0u : static_cast<std::uint32_t>(act);
         scene.age = static_cast<float>(now - actAt) / 1000.0f;
         mp_cand_picture(&scene, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), picturePixels.data());
+    }
+
+    // Starts the flight's next picture; it arrives in onFlightTimer. Until the first one there is the night.
+    void renderFlight(int w, int h) {
+        if (!flight || flight->width() != w || flight->height() != h) {
+            flight = std::make_unique<Voyage>(w, h);
+            if (picturePixels.empty() || pictureW != w || pictureH != h)
+                picturePixels.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), kNight);
+            pictureW = w;
+            pictureH = h;
+        }
+        if (flight->under()) return;
+        SYSTEMTIME clock{};
+        GetLocalTime(&clock);
+        MPVoyageMoment moment{};
+        moment.year = clock.wYear;
+        moment.month = clock.wMonth;
+        moment.day = clock.wDay;
+        moment.second = clock.wHour * 3600.0 + clock.wMinute * 60.0; // without animations it is the minute
+        if (animationsOn()) moment.second += clock.wSecond + clock.wMilliseconds / 1000.0;
+        flight->begin(moment);
+        SetTimer(hwnd, kFlight, USER_TIMER_MINIMUM, nullptr);
+    }
+
+    void onFlightTimer() {
+        if (!shown || hint || !flight || !layout.picture || !flight->under()) {
+            KillTimer(hwnd, kFlight);
+            return;
+        }
+        if (!flight->draw(kFlightSliceMs)) return;
+        KillTimer(hwnd, kFlight);
+        picturePixels = flight->picture();
+        if (dirty || rendering) return; // the next frame takes it along
+        drawPicture();
+        present();
     }
 
     // Lays the picture into the finished frame, inside the frame's stepped corners and, while the paper
@@ -1267,7 +1299,7 @@ struct CandidateWindow::Impl {
         if (!layout.picture) return;
         const Box box = pictureBox();
         const int k = pictureScale();
-        if (picturePixels.empty() || pictureW != (box.x1 - box.x0 + k - 1) / k || pictureH != (box.y1 - box.y0 + k - 1) / k) renderPicture();
+        if (picturePixels.empty() || (options.skin == CandidateSkin::Home && !flight) || pictureW != (box.x1 - box.x0 + k - 1) / k || pictureH != (box.y1 - box.y0 + k - 1) / k) renderPicture();
         drawPicture();
         if (!pictureRunning && animationsOn() && GetTickCount64() - typedAt < kPictureRun)
             pictureRunning = SetTimer(hwnd, kPicture, kPictureMs, nullptr) != 0;
@@ -1286,6 +1318,7 @@ struct CandidateWindow::Impl {
         }
         if (dirty || rendering) return; // the next frame follows at once
         renderPicture();
+        if (flight) return; // it follows when it is drawn
         drawPicture();
         present();
     }
@@ -1363,7 +1396,7 @@ struct CandidateWindow::Impl {
         const std::string way = hintEnglish ? "" : hintZhuyin ? "\xE6\xB3\xA8\xE9\x9F\xB3" : "\xE6\x8B\xBC\xE9\x9F\xB3"; // 注音, 拼音
         const ModeHint note{big, way, type.strong, small, std::ceil(text->measure(big, type.strong)),
                             way.empty() ? 0.0f : std::ceil(text->measure(way, small))};
-        Scene scene = buildModeHint(note, makePaperTheme(dark() ? Appearance::Dark : Appearance::Light, highContrast,
+        Scene scene = buildModeHint(note, makePaperTheme(dark() ? Appearance::Dark : Appearance::Light, false, highContrast,
                                                          sysColor(COLOR_WINDOW), sysColor(COLOR_WINDOWTEXT), sysColor(COLOR_HIGHLIGHT),
                                                          sysColor(COLOR_HIGHLIGHTTEXT), sysColor(COLOR_GRAYTEXT)));
         layout = {};
@@ -1441,11 +1474,10 @@ struct CandidateWindow::Impl {
             shadows.clear();
         }
         stale = stale || scaleChanged || workWidthChanged;
-        const bool outfitChanged = refreshOutfit();
         // Fast path: when only the caret moved (e.g. TSF OnLayoutChange or post-edit
         // caret callback) and the rendered pixels are still current, move the layered
         // window directly without re-running layout or software Direct2D rasterisation.
-        if (shown && !dirty && !scaleChanged && !workWidthChanged && !outfitChanged && pixels.cx > 0 && pixels.cy > 0) {
+        if (shown && !dirty && !scaleChanged && !workWidthChanged && pixels.cx > 0 && pixels.cy > 0) {
             const PixelPoint at = placeNearCaret(layout, scale, {caret.left, caret.top, caret.right, caret.bottom},
                                                  {work.left, work.top, work.right, work.bottom});
             if (at.x != position.x || at.y != position.y) {
@@ -1479,6 +1511,7 @@ struct CandidateWindow::Impl {
             imeEvent(EVENT_OBJECT_IME_HIDE, hwnd);
         }
         // Trim per-frame caches when idle so background host processes stay lean.
+        flight.reset();
         shadows.clear();
         decoded.clear();
         if (sprites.size() > 16) sprites.clear();
@@ -1492,7 +1525,7 @@ struct CandidateWindow::Impl {
     // animations off the cat stays still.
     void stopTimers() {
         if (hwnd) // never KillTimer(nullptr, …): that is the host's thread timer
-            for (const UINT_PTR id : {kCatFrame, kMotion, kPicture, kHint}) KillTimer(hwnd, id);
+            for (const UINT_PTR id : {kCatFrame, kMotion, kPicture, kHint, kFlight}) KillTimer(hwnd, id);
         pictureRunning = false;
         petStart[0] = petStart[1] = 0;
     }
@@ -1500,6 +1533,7 @@ struct CandidateWindow::Impl {
     void onTimer(UINT_PTR id) {
         if (id == kMotion) { requestRedraw(); return; }
         if (id == kPicture) { onPictureTimer(); return; }
+        if (id == kFlight) { onFlightTimer(); return; }
         if (id == kHint) { hide(); return; }
         if (id != kCatFrame) return;
         const ULONGLONG now = GetTickCount64();
@@ -1758,7 +1792,6 @@ void CandidateWindow::setOptions(const CandidateWindowOptions &options) {
         impl_->assetDir = options.assetDirectory.empty() ? moduleDirectory() + L"\\Assets" : options.assetDirectory;
         impl_->decoded.clear();
         impl_->sprites.clear();
-        impl_->loadManifest();
     }
     if (impl_->shown) impl_->requestRedraw();
 }
@@ -1770,11 +1803,6 @@ void CandidateWindow::setJourney(std::int64_t committedCharacters) { impl_->plac
 void CandidateWindow::refreshSystemTheme() { impl_->settingsChanged(); }
 
 HWND CandidateWindow::hwnd() const { return impl_->hwnd; }
-
-std::wstring CandidateWindow::activeOutfitTitle() const {
-    if (!impl_->outfitActive()) return {};
-    return widen(impl_->options.simplified ? impl_->festival->hans : impl_->festival->hant);
-}
 
 } // namespace meowpuut::ui
 #endif

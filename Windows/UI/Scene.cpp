@@ -123,12 +123,17 @@ private:
     }
 };
 
-void paper(Builder &b, const RectF &ground, const Theme &t) {
-    const std::size_t outer = b.outline(steppedOutline(ground));
+GlassOutline sheet(const RectF &box, bool card) {
+    return card ? makePanelOutline(GlassShape::Capsule, box, kCardCorner, box.height) : steppedOutline(box);
+}
+
+// 字景's paper, or 聖誕's card.
+void paper(Builder &b, const RectF &ground, const Theme &t, bool card = false) {
+    const std::size_t outer = b.outline(sheet(ground, card));
     if (t.shadow.a > 0) b.shadow(outer, t.shadow, t.shadowBlur / 2, t.shadowOffsetY);
     if (t.keyShadow.a > 0) b.shadow(outer, t.keyShadow, t.keyShadowBlur / 2, t.keyShadowOffsetY);
     b.fill(outer, solid(t.edge));
-    b.fill(b.outline(steppedOutline(ground.inset(t.border, t.border))), solid(t.glassTop));
+    b.fill(b.outline(sheet(ground.inset(t.border, t.border), card)), solid(t.glassTop));
 }
 
 void glass(Builder &b, const CandidateLayout &L, const Theme &t) {
@@ -252,7 +257,6 @@ void cats(Builder &b, const CandidateLayout &L, const CandidateViewModel &model,
         b.popClip();
     }
     for (const auto &c : L.cats) {
-        if (c.sprite->pawCount == 0) continue;  // a dressed cat has no paws over the edge
         b.pushClipOvals(pawOvals(c), turn(c));
         b.image(sprite(c), c.frame, turn(c));
         b.popClip();
@@ -276,10 +280,30 @@ void paw(Builder &b, const RectF &box, Color color) {
     }
 }
 
-// The selected candidate: 字景's stepped block, or a bead of tinted glass with a shadow in its own
+// 聖誕's snow along the card's upper edge, and the cats at its end.
+void winter(Builder &b, const CandidateLayout &L, const Theme &t) {
+    if (!t.highContrast) {
+        const float x = L.ground.x - 1, y = L.ground.y - kSnowOver, width = L.ground.width + 2;
+        const float end = std::min(kSnowEnd, width / 2);
+        b.image(Sprite::SnowLeft, {x, y, end, kSnowHeight}, Affine{});
+        if (width > 2 * end) b.image(Sprite::Snow, {x + end, y, width - 2 * end, kSnowHeight}, Affine{});
+        b.image(Sprite::SnowRight, {x + width - end, y, end, kSnowHeight}, Affine{});
+    }
+    if (L.winter[0]) {
+        if (t.appearance == Appearance::Dark) b.image(Sprite::WinterMimimo, *L.winter[0], Affine{}, kWinterGlow, kGlowBlur);
+        b.image(Sprite::WinterMimimo, *L.winter[0], Affine{});
+    }
+    if (L.winter[1]) b.image(Sprite::WinterMomo, *L.winter[1], Affine{});
+}
+
+// The selected candidate: 字景's stepped block, 聖誕's rounded one, or a bead of tinted glass with a shadow in its own
 // colour, light on its upper edge and the light that crossed it gathered inside the lower edge.
-void mark(Builder &b, RectF box, bool onPaper, bool pressed, const Theme &t) {
-    if (onPaper) {
+void mark(Builder &b, RectF box, CandidateSkin skin, bool pressed, const Theme &t) {
+    if (skin == CandidateSkin::Christmas) {
+        b.roundRect(box, 8, solid(t.accent));
+        return;
+    }
+    if (glyph(skin)) {
         b.fill(b.outline(steppedOutline(box)), solid(t.accent));
         return;
     }
@@ -312,15 +336,15 @@ void candidates(Builder &b, const CandidateLayout &L, const CandidateViewModel &
         const bool pressed = model.pressed == cell.item;
         if (cell.selected) {
             const bool moving = model.motion.change == ListChange::Select && !model.motion.mark.empty();
-            mark(b, moving ? between(model.motion.mark, cell.frame, model.motion.t) : cell.frame, L.paper, pressed, t);
+            mark(b, moving ? between(model.motion.mark, cell.frame, model.motion.t) : cell.frame, L.skin, pressed, t);
         } else if (pressed || model.hovered == cell.item) {
-            b.roundRect(cell.frame, L.paper ? 0 : cell.frame.height / 2, solid(pressed ? t.pressed : t.hover));
+            b.roundRect(cell.frame, glyph(L.skin) ? 0 : L.skin == CandidateSkin::Christmas ? 8 : cell.frame.height / 2, solid(pressed ? t.pressed : t.hover));
         }
     }
     for (const ListCell &cell : L.list.cells) {
         const float middle = cell.frame.midY();
-        // 字景 and high contrast keep their colours at full strength.
-        const bool full = L.paper || t.highContrast;
+        // Only the glass thins its colours, and not in high contrast.
+        const bool full = L.skin != CandidateSkin::Glass || t.highContrast;
         const Color quiet = !cell.selected ? t.number : full ? t.pillText : t.pillText.withAlpha(0.78f);
         b.text(cell.number, cell.numberX, middle, type.small, quiet, true);
         b.text(cell.text, cell.textX, middle, cell.selected ? type.strong : type.text, cell.selected ? t.pillText : t.text);
@@ -365,19 +389,32 @@ void bar(Builder &b, const CandidateLayout &L, const CandidateViewModel &model, 
 
 } // namespace
 
+std::string spriteFile(Sprite sprite) {
+    switch (sprite) {
+    case Sprite::Mimimo: return catArt(Cat::Mimimo).image;
+    case Sprite::Momo: return catArt(Cat::Momo).image;
+    case Sprite::WinterMimimo: return "christmas_mimimo.png";
+    case Sprite::WinterMomo: return "christmas_momo.png";
+    case Sprite::SnowLeft: return "christmas_snow_left.png";
+    case Sprite::Snow: return "christmas_snow.png";
+    case Sprite::SnowRight: break;
+    }
+    return "christmas_snow_right.png";
+}
+
 Scene buildScene(const CandidateLayout &L, const CandidateViewModel &model, const Theme &t) {
     Builder b;
     b.scene.size = L.size;
-    b.scene.dressed = L.dressed;
     const Motion &m = model.motion;
-    // 字景's paper unrolls from the row it was; the glass stays whole and only its words come in.
-    const bool unroll = L.paper && m.change == ListChange::Open && m.t < 1;
+    // The paper unrolls from the row it was; the glass stays whole and only its words come in.
+    const bool sheeted = L.skin != CandidateSkin::Glass;
+    const bool unroll = sheeted && m.change == ListChange::Open && m.t < 1;
     if (unroll) {
         const float hidden = std::max(0.0f, L.ground.height - m.height) * (1 - m.t);
         b.pushClipRect({0, m.above ? hidden : 0, L.size.width, L.size.height - hidden});
     }
-    if (L.paper) {
-        paper(b, L.ground, t);
+    if (sheeted) {
+        paper(b, L.ground, t, L.skin == CandidateSkin::Christmas);
         if (L.picture) {
             // Its first line is the rule between the words and the place.
             const RectF &p = *L.picture;
@@ -386,14 +423,12 @@ Scene buildScene(const CandidateLayout &L, const CandidateViewModel &model, cons
         }
     } else {
         glass(b, L, t);
-        // A festival's ornaments at the right end, over the glass and under the cats.
-        if (L.decorations && L.ornament) b.image(Sprite::Ornament, *L.ornament, Affine{});
         // The cats are in front of the glass and under the candidates; no paw reaches the candidates.
         cats(b, L, model, t);
     }
     float opacity = 1, dx = 0, dy = 0;
     switch (m.change) {
-    case ListChange::Open: opacity = L.paper ? 1 : between(0.2f, 1, m.t); break;
+    case ListChange::Open: opacity = sheeted ? 1 : between(0.2f, 1, m.t); break;
     case ListChange::Close: opacity = between(0.3f, 1, m.t); break;
     case ListChange::Sift: opacity = between(0.2f, 1, m.t); dx = between(8, 0, m.t); break;
     case ListChange::ScrollDown: opacity = between(0.4f, 1, m.t); dy = between(14, 0, m.t); break;
@@ -411,6 +446,7 @@ Scene buildScene(const CandidateLayout &L, const CandidateViewModel &model, cons
         b.popClip();
     }
     bar(b, L, model, t);
+    if (L.skin == CandidateSkin::Christmas) winter(b, L, t);
     if (unroll) b.popClip();
     return std::move(b.scene);
 }

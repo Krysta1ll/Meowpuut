@@ -126,18 +126,6 @@ void seatCats(CandidateLayout &L, unsigned seated, std::optional<float> at = std
     const float unit = glassBox(L.panel ? GlassShape::Capsule : L.shape, 0, 1, 0, L.barHeight).height / 46;
     const CatStage stage{edge, L.glass.bounds, unit, L.barHeight / 2, kCatRoom - 1.5f, kGlassMargin.top, row, arrow};
     const bool wantMimimo = (seated & 1u) != 0, wantMomo = (seated & 2u) != 0;
-    // On a festival day the dressed cats, when every one of them fits; otherwise the everyday cats.
-    if (L.festival && (wantMimimo || wantMomo)) {
-        const auto mimimo = wantMimimo ? seatCat(Cat::Mimimo, L.festival->mimimo, true, stage, at) : std::nullopt;
-        const auto momo = wantMomo ? seatCat(Cat::Momo, L.festival->momo, false, stage) : std::nullopt;
-        const bool all = (mimimo || !wantMimimo) && (momo || !wantMomo);
-        if (all && (!mimimo || !momo || !mimimo->body().inset(-4 * unit, 0).intersects(momo->body()))) {
-            if (mimimo) L.cats.push_back(*mimimo);
-            if (momo) L.cats.push_back(*momo);
-            L.dressed = true;
-            return;
-        }
-    }
     const auto mimimo = wantMimimo ? seatCat(Cat::Mimimo, *catArt(Cat::Mimimo).sprite, true, stage, at) : std::nullopt;
     const auto momo = wantMomo ? seatCat(Cat::Momo, *catArt(Cat::Momo).sprite, false, stage) : std::nullopt;
     // Should the two ever meet, 莫莫 stays: five clicks on her switch the script.
@@ -164,21 +152,6 @@ ListLayout moved(ListLayout list, float dx, float dy) {
 }
 
 } // namespace
-
-// The festival's cluster at the bar's right end (FestivalEndsLayout in
-// Sources/Festivals.swift): between the arrow and the window's edge, on the
-// glass's lower edge, no taller than the glass's body; none when it would come
-// out under 60 % of that.
-static std::optional<RectF> festivalOrnament(const CandidateLayout &L, float windowRight) {
-    if (!L.festival || L.festival->rightWidth <= 0) return std::nullopt;
-    const RectF &body = L.glass.body;
-    const float w = L.festival->rightWidth, h = L.festival->rightHeight;
-    const float end = std::min(windowRight - 1, L.ground.right() + 4);
-    const float arrowRight = L.list.arrow ? L.list.arrow->midX() + 5.5f : L.list.cells.back().frame.right();
-    const float k = std::min(body.height / h, (end - arrowRight - 2) / w);
-    if (h * k < 0.6f * body.height) return std::nullopt;
-    return RectF{end - w * k, body.bottom() + 1 - h * k, w * k, h * k};
-}
 
 CatArt catArt(Cat cat) {
     const std::string_view name = cat == Cat::Mimimo ? "mimimo_edge_peek" : "momo_edge_peek";
@@ -226,13 +199,13 @@ const ListCell *ListLayout::selected() const {
     return nullptr;
 }
 
-CandidateType CandidateType::of(bool paper, bool pixelText, CandidateTextSize size, float scale) {
+CandidateType CandidateType::of(bool pixelSmall, bool pixelText, CandidateTextSize size, float scale) {
     const auto grid = [scale](float wanted) { return 12 * std::max(1.0f, std::round(wanted * scale / 12)) / scale; };
     const float font = size == CandidateTextSize::Small ? 14.0f : size == CandidateTextSize::Large ? 19.0f : 16.0f;
     CandidateType type;
     type.text = pixelText ? TextFace{grid(font), false, true} : TextFace{font, false, false};
     type.strong = pixelText ? type.text : TextFace{font, true, false};
-    type.small = paper ? TextFace{grid(12), false, true} : TextFace{11, false, false};
+    type.small = pixelSmall ? TextFace{grid(12), false, true} : TextFace{11, false, false};
     return type;
 }
 
@@ -258,14 +231,22 @@ GlassOutline steppedOutline(const RectF &r) {
 CandidateLayout layoutCandidates(const CandidateViewModel &model) {
     const ListLayout &list = model.list;
     CandidateLayout L;
-    L.paper = model.paper;
-    if (model.paper) {
-        const GroundMargin m = kPaperMargin;
+    L.skin = model.skin;
+    if (model.skin != CandidateSkin::Glass) {
+        const bool christmas = model.skin == CandidateSkin::Christmas;
+        const GroundMargin m = christmas ? kSnowMargin : kPaperMargin;
         L.ground = {m.left, m.top, list.size.width, list.size.height};
         L.list = moved(list, L.ground.x, L.ground.y);
         L.content = L.ground;
         L.size = {L.ground.right() + m.right, L.ground.bottom() + m.bottom};
-        if (L.list.picture) {
+        if (L.list.picture && christmas) {
+            // Beside a row they sit on its lower edge; beside the panel, by the tabs; below a column, in the middle.
+            const RectF &box = *L.list.picture;
+            const bool beside = list.picture->y == 0;
+            const float x = beside ? box.x : box.midX() - kWinterSeats / 2, y = box.y + (beside && !list.open ? box.height - 34 : 6);
+            L.winter[0] = {x - 5, y, kWinterCat, kWinterCat};
+            L.winter[1] = {x + 23, y, kWinterCat, kWinterCat};
+        } else if (L.list.picture) {
             // The paper's own edge is the window's frame; the rule between it and the words is the picture's first line.
             const RectF box = *L.list.picture;
             L.pictureBeside = list.picture->y == 0;
@@ -277,7 +258,6 @@ CandidateLayout layoutCandidates(const CandidateViewModel &model) {
         L.shape = list.size.width < kShapedWidth ? GlassShape::Capsule : model.shape;
         L.barHeight = glassHeight(model.size);
         L.decorations = model.decorations;
-        L.festival = model.decorations ? model.festival : nullptr;
         L.panel = list.open || (list.cells.size() > 1 && list.cells.back().frame.y != list.cells.front().frame.y);
         // The cloud keeps its bumps off the glass's left end, where 米米莫's eyes look over the edge.
         const float top = m.top + (model.decorations ? kCatRoom : 6), clear = model.decorations ? 28.0f : 0.0f;
@@ -309,8 +289,6 @@ CandidateLayout layoutCandidates(const CandidateViewModel &model) {
                     const CatPlacement &was = closed.cats.front();
                     at = was.frame.x + was.sprite->cutLeft * was.frame.width;
                 }
-            } else {
-                L.ornament = festivalOrnament(L, right + m.right);
             }
             seatCats(L, model.seated, at);
         }
@@ -334,7 +312,7 @@ Hit hitTest(const CandidateLayout &layout, PointF p) {
 }
 
 bool coversPoint(const CandidateLayout &layout, PointF p) {
-    if (layout.paper ? layout.ground.contains(p) : outlineContains(layout.glass, p)) return true;
+    if (layout.skin != CandidateSkin::Glass ? layout.ground.contains(p) : outlineContains(layout.glass, p)) return true;
     for (const auto &cat : layout.cats)
         if (cat.touch().contains(p)) return true;
     return false;

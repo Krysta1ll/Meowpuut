@@ -136,7 +136,7 @@ EOF
 ## 授權
 
 - 程式碼：MIT，見 \`Licenses/Meowpuut-MIT.txt\`。
-- \`Assets\` 裡米米莫、莫莫和節日的圖：保留所有權利，見 \`Licenses/Meowpuut-Artwork.txt\`。\`festivals.json\` 不算圖像，照 MIT。
+- \`Assets\` 裡米米莫、莫莫和節日的圖：保留所有權利，見 \`Licenses/Meowpuut-Artwork.txt\`。
 - \`Assets\\fonts\` 裡字景候選窗的像素字型（俐方體 11 號、Fusion Pixel Font 的子集）：SIL OFL 1.1，見 \`Licenses/OFL-pixel-fonts.txt\`。它們只由 DLL 私下載入，不會安裝到系統字型。
 - 詞庫的資料來源：\`THIRD_PARTY.md\` 和 \`Licenses\` 裡的各份聲明。
 - 編進 DLL 和貓窩的執行庫：LLVM（\`Licenses/llvm-mingw-LLVM.txt\`）、MinGW-w64（\`Licenses/COPYING.*\`）、Rust 標準庫（\`Licenses/Rust-std-*\`）。

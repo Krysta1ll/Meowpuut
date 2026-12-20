@@ -16,7 +16,7 @@
 //
 //   --at X,Y                 caret position in screen pixels
 //   --shape capsule|wave|cloud   --tone light|dark|system
-//   --skin paper|glass   --text-size small|standard|large   --count 5|7|9
+//   --skin paper|glass|christmas|home   --text-size small|standard|large   --count 5|7|9
 //   --vertical   --pixel   --no-picture
 //   --type <keys>            type ASCII keys through the session, or
 //   --candidates a,b,ja:c    a fixed list; "ja:" marks a Japanese candidate
@@ -48,7 +48,7 @@ namespace {
 
 enum Command : UINT {
     kPinyin = 100, kZhuyin, kTraditional, kSimplified, kCapsule, kWave, kCloud,
-    kToneSystem, kToneLight, kToneDark, kFestivals, kTextSmall, kTextStandard, kTextLarge
+    kToneSystem, kToneLight, kToneDark, kTextSmall, kTextStandard, kTextLarge
 };
 
 std::wstring widen(const std::string &s) {
@@ -93,8 +93,6 @@ struct App {
         if (english) title += L"English";
         else title += std::wstring(mode == InputMode::Pinyin ? L"\x62FC\x97F3" : L"\x6CE8\x97F3") + L" \x00B7 " +
                       (simplified ? L"\x7B80" : L"\x7E41");
-        const auto outfit = candidates ? candidates->activeOutfitTitle() : std::wstring();
-        if (!outfit.empty()) title += L"  (" + outfit + L")";
         SetWindowTextW(window, title.c_str());
     }
 
@@ -316,7 +314,6 @@ struct App {
         case kToneSystem: options.tone = ui::ToneSetting::System; candidates->setOptions(options); break;
         case kToneLight: options.tone = ui::ToneSetting::Light; candidates->setOptions(options); break;
         case kToneDark: options.tone = ui::ToneSetting::Dark; candidates->setOptions(options); break;
-        case kFestivals: options.festivalOutfits = !options.festivalOutfits; candidates->setOptions(options); break;
         case kTextSmall:
         case kTextStandard:
         case kTextLarge:
@@ -343,7 +340,6 @@ struct App {
         CheckMenuRadioItem(menu, kToneSystem, kToneDark,
                            o.tone == ui::ToneSetting::Light ? kToneLight : o.tone == ui::ToneSetting::Dark ? kToneDark : kToneSystem,
                            MF_BYCOMMAND);
-        CheckMenuItem(menu, kFestivals, MF_BYCOMMAND | (o.festivalOutfits ? MF_CHECKED : MF_UNCHECKED));
         CheckMenuRadioItem(menu, kTextSmall, kTextLarge, kTextSmall + static_cast<UINT>(o.textSize), MF_BYCOMMAND);
     }
 
@@ -361,8 +357,6 @@ struct App {
         AppendMenuW(look, MF_STRING, kToneSystem, L"\x8DDF\x96A8\x7CFB\x7D71");          // 跟隨系統
         AppendMenuW(look, MF_STRING, kToneLight, L"\x6DFA\x8272");                       // 淺色
         AppendMenuW(look, MF_STRING, kToneDark, L"\x6DF1\x8272");                        // 深色
-        AppendMenuW(look, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(look, MF_STRING, kFestivals, L"\x7BC0\x65E5\x88DD\x626E");           // 節日裝扮
         AppendMenuW(look, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(look, MF_STRING, kTextSmall, L"候選字級：小");
         AppendMenuW(look, MF_STRING, kTextStandard, L"候選字級：標準");
@@ -491,6 +485,8 @@ UINT applyScript(App &app) {
     const auto skin = value(L"--skin"), count = value(L"--count");
     if (skin == L"paper") options.skin = ui::CandidateSkin::Paper;
     if (skin == L"glass") options.skin = ui::CandidateSkin::Glass;
+    if (skin == L"christmas") options.skin = ui::CandidateSkin::Christmas;
+    if (skin == L"home") options.skin = ui::CandidateSkin::Home;
     if (!count.empty()) options.count = static_cast<unsigned>(_wtoi(count.c_str()));
     if (flag(L"--vertical")) options.vertical = true;
     if (flag(L"--pixel")) options.pixel = true;

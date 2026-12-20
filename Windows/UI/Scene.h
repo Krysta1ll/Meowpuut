@@ -27,9 +27,9 @@ struct Paint {
     std::vector<GradientStop> stops;  // Linear and Radial
 };
 
-// A cat's picture (catArt in CandidateLayout.h, or the festival's when the
-// scene is `dressed`), or the festival's ornament cluster.
-enum class Sprite { Mimimo, Momo, Ornament };
+// The cats on the glass; 聖誕's cats, and its snow: the two ends and what is drawn out between them.
+enum class Sprite { Mimimo, Momo, WinterMimimo, WinterMomo, SnowLeft, Snow, SnowRight };
+std::string spriteFile(Sprite sprite); // its name in Assets
 enum class TextAlign { Leading, Trailing };
 
 struct DrawCommand {
@@ -74,7 +74,6 @@ struct Scene {
     SizeF size;                          // window size in DIPs
     std::vector<GlassOutline> outlines;
     std::vector<DrawCommand> commands;   // back to front
-    bool dressed = false;                // the cats wear the festival's outfits
 };
 
 Scene buildScene(const CandidateLayout &layout, const CandidateViewModel &model, const Theme &theme);
@@ -94,8 +93,8 @@ constexpr float kDigitCenterToBaseline = 0.36f;
 constexpr float kPixelCenterToBaseline = 1.0f / 3;
 
 // The warm light round 米米莫 in dark appearance: Gaussian sigma in DIPs (the
-// iOS keyboard's 2.2 pt shadow radius), colour.
+// iOS keyboard's 2.2 pt shadow radius), colour; on the glass and on 聖誕's card.
 constexpr float kGlowBlur = 1.1f;
-constexpr Color kGlow{1.0f, 0.93f, 0.84f, 0.6f};
+constexpr Color kGlow{1.0f, 0.93f, 0.84f, 0.6f}, kWinterGlow{1.0f, 0.93f, 0.84f, 0.42f};
 
 } // namespace meowpuut::ui

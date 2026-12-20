@@ -3,14 +3,13 @@
 // on any machine (rsvg-convert turns it into a PNG).
 #include "Scene.h"
 
+#include <map>
 #include <string>
 
 namespace meowpuut::ui {
 
 struct SvgAssets {
-    // data: URIs (or file paths) of the cats' pictures in Windows/UI/Assets.
-    std::string mimimo, momo;
-    std::string ornament;  // a festival's cluster at the bar's right end
+    std::map<std::string, std::string> images; // data: URIs (or file paths) by spriteFile()
     std::string picture;   // 字景's place, as it fills DrawCommand::Kind::Picture
 };
 

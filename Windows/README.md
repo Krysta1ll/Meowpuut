@@ -42,7 +42,7 @@
 
 換中英時，游標旁顯示「中」或「英」一秒。
 
-工作列的輸入指示顯示「中」或「英」，點一下切換；右鍵選單可選繁體或簡體，候選字級有小、標準、大三檔。字級會保存在本機，其他程式下次顯示候選窗時套用。繁簡存在 `HKCU\Software\Meowpuut` 的 `Simplified`（右鍵選單裡還有「中日混打」開關，見「會話層」），每個程式開始新的一段讀音時讀一次，所以在一個程式切換，其他程式的下一段也會跟著換。候選窗的設定也在 `HKCU\Software\Meowpuut`，每段新的讀音開始時讀，清單見 [docs/SETTINGS.md](../docs/SETTINGS.md)；沒設過時是字景。玻璃的造型、色系和色調在 Windows 上還沒有設定的地方，固定是膠囊、玫瑰、跟隨系統的淺深色；節日裝扮照日曆自動換（規則同其他平台，見 `UI/Festival.h`）。
+工作列的輸入指示顯示「中」或「英」，點一下切換；右鍵選單可選繁體或簡體，候選字級有小、標準、大三檔。字級會保存在本機，其他程式下次顯示候選窗時套用。繁簡存在 `HKCU\Software\Meowpuut` 的 `Simplified`（右鍵選單裡還有「中日混打」開關，見「會話層」），每個程式開始新的一段讀音時讀一次，所以在一個程式切換，其他程式的下一段也會跟著換。候選窗的設定也在 `HKCU\Software\Meowpuut`，每段新的讀音開始時讀，清單見 [docs/SETTINGS.md](../docs/SETTINGS.md)；沒設過時是字景。玻璃的造型、色系和色調在 Windows 上還沒有設定的地方，固定是膠囊、玫瑰、跟隨系統的淺深色。節日自動換裝見 [docs/FESTIVALS.md](../docs/FESTIVALS.md)：右鍵選單可關掉「節日自動換裝」，節日期間還多一項「穿「聖誕」」或「穿「回家」」，取消勾選就是這次不換。
 
 讀音是 TSF 組字，也就是文件裡有底線的文字，候選窗在它下方。焦點換到別的欄位時，讀音留在原來的欄位，回去再打字會接著用；程式自己結束組字（例如點到別處）時，讀音照原樣留在文件裡。切換鍵盤、切到英文、拼音注音互換時，先送出反白的候選。
 
@@ -198,7 +198,7 @@ ctest -C Release --output-on-failure
 檔案分三層：
 
 - `CandidateList`（在 `Windows/`）把會話的候選交給核心、把按鍵送進去、讀回排版。每個輸入上下文一個。
-- `Geometry.h`、`GlassShape`、`CandidateLayout`、`Theme`、`Scene`、`Blur`、`Festival`、`SvgSnapshot` 是不含 Windows 標頭的 C++17。`CandidateLayout` 把清單放到底上（字景的紙，或玻璃和貓）並算出點擊範圍，`Scene` 把排版和配色轉成一串繪圖指令（填色、描邊、裁切、圖片、文字）。Windows 視窗和 SVG 快照重播同一串指令，所以快照的形狀、位置和顏色與 Windows 相同。字型不同（快照用 PingFang TC，Windows 用微軟正黑體），字寬和省略位置會有出入。
+- `Geometry.h`、`GlassShape`、`CandidateLayout`、`Theme`、`Scene`、`Blur`、`SvgSnapshot` 是不含 Windows 標頭的 C++17。`CandidateLayout` 把清單放到底上（字景的紙，或玻璃和貓）並算出點擊範圍，`Scene` 把排版和配色轉成一串繪圖指令（填色、描邊、裁切、圖片、文字）。Windows 視窗和 SVG 快照重播同一串指令，所以快照的形狀、位置和顏色與 Windows 相同。字型不同（快照用 PingFang TC，Windows 用微軟正黑體），字寬和省略位置會有出入。
 - `CandidateWindow` 是 Win32 視窗，用 Direct2D 重播 `Scene`，文字用 DirectWrite，貓的 PNG 用 WIC 讀取；字景的風景由核心算好像素，最後直接寫進 DIB。
 - `PixelType` 載入俐方體。
 
@@ -224,7 +224,7 @@ ctest -C Release --output-on-failure
 - 分層視窗拿不到背後的畫面，不能即時模糊。所以玻璃本體接近不透明（淺色 98.5%，深色 98%），只有外緣 3 pt 是透明的，背後的文字不會和候選字混在一起。系統關閉透明效果時改為不透明底；高對比時使用系統顏色、隱藏貓、沒有陰影。
 - 淺色／深色預設跟隨「應用程式模式」（`AppsUseLightTheme`），也可固定。系統設定變更（`WM_SETTINGCHANGE`）時自動重畫。
 - 點米米莫他會縮一下搖頭，點莫莫她會歪一下頭（約 0.6 秒，系統關閉動畫時不動）。連點莫莫五下（兩下間隔不超過 1.6 秒）會呼叫 `toggleScript`，由宿主切換繁簡。高對比時沒有貓。計時器只在動作進行中存在，隱藏視窗時停止。
-- 節日裝扮：讀取 `Assets\festivals\festivals.json`（見 [docs/FESTIVALS.md](../docs/FESTIVALS.md)）。當地日期在某套裝扮的期間內時，畫上 `front`、`back` 疊圖，替換列出的表情，並可改選中候選的顏色。清單為空或缺檔時照常顯示原本的貓；目前隨附的清單是空的。選項 `festivalOutfits` 可關閉，預設開啟。
+- 節日皮膚：聖誕是平鋪的卡片，上緣有雪，右端是穿冬裝的兩隻貓；「回家」是深色的字景，右端換成核心的航程（`mp_voyage_*`）。航程的著色器 `body.glsl` 直接編成 C++（`UI/Voyage.cpp`），在 CPU 上一格一格算，不在別人的程式裡開顯示卡。一次最多算 4 ms，沒算完的等視窗處理完按鍵再接著算。
 
 用法：
 
@@ -258,7 +258,7 @@ window.showNear(caretRectInScreenPixels);   // 沒有候選時呼叫 hide()
 
 ### 預覽程式
 
-`Preview/PreviewApp.cpp` 是一個編輯框，經由 `Session` 和 `Keyboard.h` 打字，在組字下方顯示候選窗。組字以普通文字暫放在編輯框中，這不是文字服務。選單可切換拼音／注音、繁簡、造型、色調、候選字級和節日裝扮；單按 Shift 切換中英；選字和展開的按鍵同「打字」一節；連點莫莫五下切換繁簡，組字保留。
+`Preview/PreviewApp.cpp` 是一個編輯框，經由 `Session` 和 `Keyboard.h` 打字，在組字下方顯示候選窗。組字以普通文字暫放在編輯框中，這不是文字服務。選單可切換拼音／注音、繁簡、造型、色調和候選字級；皮膚用 `--skin paper|glass|christmas|home` 指定；單按 Shift 切換中英；選字和展開的按鍵同「打字」一節；連點莫莫五下切換繁簡，組字保留。
 
 編輯框不接系統輸入法（`ImmAssociateContext`），所以系統鍵盤是微軟注音或拼音時也能直接打字。組字中按標點、大寫字母等不屬於讀音的字元，會先送出選中的候選，再輸入那個字元；Delete、Home、Ctrl+Z、Ctrl+V 等編輯鍵在組字中沒有作用；按滑鼠左鍵或右鍵會先結束組字。
 

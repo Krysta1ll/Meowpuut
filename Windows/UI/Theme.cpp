@@ -54,7 +54,7 @@ Palette parsePalette(std::string_view name) {
     return Palette::Rose;
 }
 
-Theme makePaperTheme(Appearance appearance, bool highContrast, Color systemWindow, Color systemText,
+Theme makePaperTheme(Appearance appearance, bool winter, bool highContrast, Color systemWindow, Color systemText,
                      Color systemHighlight, Color systemHighlightText, Color systemGrayText) {
     if (highContrast) {
         Theme t = makeTheme(appearance, Palette::Graphite, false, true, systemWindow, systemText, systemHighlight,
@@ -71,6 +71,18 @@ Theme makePaperTheme(Appearance appearance, bool highContrast, Color systemWindo
     t.keyShadowBlur = 1;
     t.keyShadowOffsetY = 1;
     t.shadow = Color{0, 0, 0, dark ? 0.5f : 0.16f};
+    if (winter) {
+        t.border = 0.5f;
+        t.glassTop = t.glassBottom = ink(0xF8FAFC, 0x1D2836);
+        t.edge = ink(0xD3DCE5, 0x3A4656);
+        t.text = ink(0x22324A, 0xE7EDF4);
+        t.secondaryText = t.number = t.chevron = t.paw = ink(0x5A6B80, 0x93A3B8);
+        t.separator = t.disabledText = ink(0xC3CFDB, 0x4A586A);
+        t.hover = t.pressed = ink(0xDFE8F1, 0x2C3C50);
+        t.accent = t.pillTop = t.pillBottom = ink(0x3E5872, 0xC08A4A);
+        t.pillText = ink(0xFFFFFF, 0x1B1209);
+        return t;
+    }
     t.glassTop = t.glassBottom = ink(0xFFFCF4, 0x1B1917);
     t.edge = t.text = ink(0x1E1C1A, 0xF0EBDD);
     t.secondaryText = t.number = t.chevron = t.paw = ink(0x605C54, 0xACA797);
