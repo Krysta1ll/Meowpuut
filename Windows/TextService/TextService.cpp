@@ -253,22 +253,29 @@ std::vector<std::string> systemLanguages() {
 // Runs once per install, in whichever program loads the service first. Settings stored by an
 // earlier version mean an existing person: mixed Japanese stays on and the script is left alone.
 // A fresh install gets it off and, if no script is stored, the script its language and region
-// suggest. Only these values are written. Two programs racing write the same values.
+// suggest. The candidate window's first skin is settled too (firstSkin). Only these values are written.
+// Two programs racing write the same values: a new install's skin is written before MixedJapanese and
+// looked for after it, so whoever finds MixedJapanese there finds the skin as well.
 void firstRun() {
     HKEY key = nullptr;
     const LSTATUS opened = RegOpenKeyExW(HKEY_CURRENT_USER, kSettingsKey, 0, KEY_QUERY_VALUE, &key);
     DWORD values = 0;
-    bool hasMixed = false, hasScript = false;
+    bool hasMixed = false, hasScript = false, hasSkin = false;
     if (opened == ERROR_SUCCESS) {
         RegQueryInfoKeyW(key, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &values, nullptr, nullptr, nullptr, nullptr);
         hasMixed = RegQueryValueExW(key, L"MixedJapanese", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
         hasScript = RegQueryValueExW(key, L"Simplified", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+        hasSkin = RegQueryValueExW(key, L"CandidateSkin", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
         RegCloseKey(key);
     } else if (opened != ERROR_FILE_NOT_FOUND) {
         return; // not readable here (an app container): another program does it
     }
+    const auto skin = meowpuut::firstSkin(hasMixed, hasSkin);
+    if (skin != meowpuut::FirstSkin::Keep)
+        ui::saveCandidateSkin(skin == meowpuut::FirstSkin::Glass ? ui::CandidateSkin::Glass : ui::CandidateSkin::Paper);
     if (hasMixed) return;
-    const auto plan = meowpuut::firstRun(values > 0, hasScript, systemRegion(), systemLanguages());
+    // The skin alone is no sign of an earlier version: another program may have just written it above.
+    const auto plan = meowpuut::firstRun(values > (hasSkin ? 1u : 0u), hasScript, systemRegion(), systemLanguages());
     storeMixedJapanese(plan.mixedJapanese);
     if (plan.storeScript) storeSimplified(plan.start.simplified);
 }
@@ -2009,6 +2016,11 @@ HRESULT ModeButton::InitMenu(ITfMenu *menu) {
                           nullptr, nullptr, label, static_cast<ULONG>(lstrlenW(label)), nullptr);
     }
     menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);
+    // The everyday skin; a festival's goes over it for its days.
+    const auto worn = ui::storedCandidateSkin();
+    menu->AddMenuItem(10, worn == ui::CandidateSkin::Paper ? TF_LBMENUF_RADIOCHECKED : 0, nullptr, nullptr, simplified ? L"皮肤：字景" : L"皮膚：字景", 5, nullptr);
+    menu->AddMenuItem(11, worn == ui::CandidateSkin::Glass ? TF_LBMENUF_RADIOCHECKED : 0, nullptr, nullptr, simplified ? L"皮肤：日常玻璃" : L"皮膚：日常玻璃", 7, nullptr);
+    menu->AddMenuItem(0, TF_LBMENUF_SEPARATOR, nullptr, nullptr, nullptr, 0, nullptr);
     // 節日: this one on or off while it lasts, and whether any goes on by itself.
     const bool outfits = ui::festivalOutfits();
     if (const auto festival = ui::festivalToday(); festival && outfits) {
@@ -2032,6 +2044,7 @@ HRESULT ModeButton::OnMenuSelect(UINT id) {
         // The next word wears it (readSettings).
         if (id == 8)
             if (const auto festival = ui::festivalToday()) ui::wearFestival(*festival, !ui::festivalWorn(*festival));
+        if (id == 10 || id == 11) ui::saveCandidateSkin(id == 10 ? ui::CandidateSkin::Paper : ui::CandidateSkin::Glass);
         if (id == 9) ui::saveFestivalOutfits(!ui::festivalOutfits());
     } catch (...) {
     }

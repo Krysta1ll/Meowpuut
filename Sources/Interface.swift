@@ -48,6 +48,9 @@ func applyAppearance(_ command: String, to preferences: Preferences = .shared) -
     guard parts.count == 2 else { return false }
     let value = parts[1]
     switch parts[0] {
+    case "skin":
+        guard let skin = CandidateSkin.everyday.first(where: { $0.id == value }) else { return false }
+        preferences.candidateSkin = skin
     case "shape":
         guard let shape = GlassShape(rawValue: value) else { return false }
         preferences.glassShape = shape

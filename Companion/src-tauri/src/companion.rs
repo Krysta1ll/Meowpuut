@@ -1,5 +1,5 @@
 //! The companion's own few choices, in `Companion.json` beside the ledger (listed on the privacy page like every
-//! other file). Nothing typed, nothing about other apps: which skin the pages wear, whether the first run is done, the
+//! other file). Nothing typed, nothing about other apps: whether the first run is done, the
 //! first-run answers, the achievement switch and what this computer already knows is unlocked, and the Steam friends
 //! status switches (FINAL.md §11.1: sharing, the app name, the song, and how long sharing lasts).
 //!
@@ -12,15 +12,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "Companion.json";
-/// What the closet holds besides the skin packages ([`crate::packs`]).
-const SKINS: [&str; 4] = ["daily", "glyph", "christmas", "home"];
-/// The earlier closet's other skins dressed only the pages; the candidate window under them was the glass.
-const EARLIER: [&str; 3] = ["classic", "pixel", "centenary"];
-
-/// One of [`SKINS`], or an id a package may have. A package that is gone is 字景 on the candidate window.
-fn wearable(skin: &str) -> bool {
-    SKINS.contains(&skin) || (crate::packs::is_id(skin) && !EARLIER.contains(&skin))
-}
 
 /// The switches whose first turn-on shows the explanation page.
 pub const EXPLAINED: [&str; 5] = ["record", "share", "app", "track", "cloud"];
@@ -82,8 +73,6 @@ pub struct Progress {
 #[serde(rename_all = "camelCase", default)]
 pub struct CompanionState {
     pub first_run_done: bool,
-    /// The skin the candidate window wears (the pages are always the rooms).
-    pub skin: String,
     /// Steam Cloud: off by default (FINAL.md §6.4). On: this computer's ledger is copied into the cloud as
     /// `ledger-<install id>.bin` and the other computers' are merged in on open ([`crate::cloud`]).
     pub cloud_opt_in: bool,
@@ -117,7 +106,6 @@ impl Default for CompanionState {
     fn default() -> Self {
         Self {
             first_run_done: false,
-            skin: "glyph".to_owned(),
             cloud_opt_in: false,
             install_id: String::new(),
             cloud_delete_pending: false,
@@ -140,7 +128,6 @@ impl Default for CompanionState {
 #[serde(rename_all = "camelCase")]
 pub struct Patch {
     pub first_run_done: Option<bool>,
-    pub skin: Option<String>,
     pub cloud_opt_in: Option<bool>,
     pub cats_out: Option<bool>,
     pub achievements_on: Option<bool>,
@@ -173,9 +160,6 @@ impl CompanionState {
     pub fn apply(&mut self, patch: &Patch, now: WallNow) {
         if let Some(v) = patch.first_run_done {
             self.first_run_done = v;
-        }
-        if let Some(v) = patch.skin.as_deref().filter(|v| wearable(v)) {
-            self.skin = v.to_owned();
         }
         if let Some(v) = patch.cloud_opt_in {
             if v && !self.cloud_opt_in {
@@ -236,10 +220,6 @@ impl Companion {
     pub fn read(&self) -> io::Result<CompanionState> {
         let bytes = files::read_limited(&self.file, 65_536)?;
         let mut state: CompanionState = serde_json::from_slice(&bytes).unwrap_or_default();
-        if !wearable(&state.skin) {
-            let glass = EARLIER.contains(&state.skin.as_str());
-            state.skin = if glass { "daily".to_owned() } else { CompanionState::default().skin };
-        }
         state.explained.retain(|e| EXPLAINED.contains(&e.as_str()));
         if !state.install_id.is_empty() && !crate::cloud::valid_install_id(&state.install_id) {
             state.install_id.clear();
@@ -282,11 +262,6 @@ mod tests {
         std::fs::write(tmp.path().join(FILE_NAME), r#"{"firstRunDone":true,"skin":"glyph","heroLayout":"zhuyin","cloudOptIn":false,"catsOut":true}"#).unwrap();
         let old = c.read().unwrap();
         assert!(old.first_run_done && old.achievements_on && !old.share.on);
-        assert_eq!(old.skin, "glyph");
-        for (stored, worn) in [("centenary", "daily"), ("daily", "daily"), ("soft_gel", "soft_gel"), ("no such", "glyph")] {
-            std::fs::write(tmp.path().join(FILE_NAME), format!(r#"{{"skin":"{stored}"}}"#)).unwrap();
-            assert_eq!(c.read().unwrap().skin, worn);
-        }
     }
 
     #[test]

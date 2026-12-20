@@ -110,8 +110,8 @@ const glassIds = (): SkinId[] => (now().palette === null ? [`${GLASS}rose`] : PA
 const skinIds = (): SkinId[] => [...store.packs.map((p) => p.id), ...glassIds(), "zi"];
 /** What the person chose; a festival's skin goes over it for its days. */
 const ownId = (): SkinId => {
-  const { skin } = store.companion;
-  if (skin === "daily") return GLASS + (now().palette ?? "rose");
+  const skin = now().candidateSkin;
+  if (skin === "glass") return GLASS + (now().palette ?? "rose");
   // A package that is gone: the candidate window is 字景 too.
   return feastOf(skin) || packOf(skin) ? skin : "zi";
 };
@@ -646,8 +646,8 @@ export class House {
   private async wear(id: SkinId): Promise<void> {
     const f = store.festival;
     // On its own days a festival's skin only has to be let back on; another one chosen then stands instead of it.
-    if (f?.skin === id && now().festivalOutfits) await this.change(store.companion.skin, now().palette, false);
-    else if (id.startsWith(GLASS)) await this.change("daily", paletteOf(id), true);
+    if (f?.skin === id && now().festivalOutfits) await this.change(now().candidateSkin, now().palette, false);
+    else if (id.startsWith(GLASS)) await this.change("glass", paletteOf(id), true);
     else await this.change(id === "zi" ? "glyph" : id, null, id !== f?.skin);
     this.say(t(`換上${nameOf(id)}了`, `换上${nameOf(id)}了`), true);
   }
@@ -659,15 +659,15 @@ export class House {
   }
 
   private async back(): Promise<void> {
-    const kept = store.companion.skin === store.festival!.skin;
-    await this.change(kept ? "glyph" : store.companion.skin, null, true);
+    const kept = now().candidateSkin === store.festival!.skin;
+    await this.change(kept ? "glyph" : now().candidateSkin, null, true);
     this.say(t(`換回${nameOf(wornId())}了`, `换回${nameOf(wornId())}了`), true);
   }
 
   /** Puts a skin on in a way that can be taken back. `skip`: today's festival is not worn this time. */
   private async change(skin: SkinKey, palette: string | null, skip: boolean): Promise<void> {
     const { festivalsSkipped: list } = now();
-    this.before = { skin: store.companion.skin, palette: now().palette, skipped: list };
+    this.before = { skin: now().candidateSkin, palette: now().palette, skipped: list };
     const id = store.festival?.id;
     await this.dressIn(skin, palette, id ? [...list.filter((v) => v !== id), ...(skip ? [id] : [])] : list);
   }
@@ -675,8 +675,7 @@ export class House {
   private async dressIn(skin: SkinKey, palette: string | null, skipped: string[]): Promise<void> {
     if (skipped.join() !== now().festivalsSkipped.join()) await api.writeSetting({ key: "festivalsSkipped", value: skipped });
     if (palette && now().palette !== null && now().palette !== palette) await api.writeSetting({ key: "palette", value: palette });
-    store.companion = await api.updateCompanion({ skin });
-    store.settings = await api.settings();
+    store.settings = await api.writeSetting({ key: "candidateSkin", value: skin });
     this.look = wornId();
     this.hover = null;
     this.moment.happy = performance.now();
@@ -1186,8 +1185,18 @@ export class House {
       if (!this.shown) return;
       this.wake();
       void reloadLedger().then(() => this.shown && [HOME, ROAD].forEach((i) => this.fill(i)));
+      void this.follow();
     });
     this.listenToTheHand();
+  }
+
+  /** The input method's menu changes the same settings. */
+  private async follow(): Promise<void> {
+    const was = JSON.stringify(now());
+    store.settings = await api.settings();
+    if (!this.shown || JSON.stringify(now()) === was) return;
+    this.look = wornId();
+    this.fillAll();
   }
 
   /** What a setting would look like, shown while the mouse is on it. */

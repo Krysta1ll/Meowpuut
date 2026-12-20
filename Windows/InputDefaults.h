@@ -107,4 +107,12 @@ inline FirstRun firstRun(bool existingSettings, bool hasScript, const std::strin
     return plan;
 }
 
+// The candidate window's skin to store: nothing when one is stored; the glass, the only window there was, for
+// someone an earlier version left mixed Japanese stored for (every version since 26A003 does on its first run, and
+// Install.ps1 for the ones before it); else a new install's 字景.
+enum class FirstSkin { Keep, Glass, Paper };
+inline FirstSkin firstSkin(bool hasMixed, bool hasSkin) {
+    return hasSkin ? FirstSkin::Keep : hasMixed ? FirstSkin::Glass : FirstSkin::Paper;
+}
+
 } // namespace meowpuut

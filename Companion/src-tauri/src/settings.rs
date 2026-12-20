@@ -16,10 +16,9 @@
 //! and 「顯示 App 名稱」 are on (see `AppState::sync_app_name_gate`). The companion only writes them; the desk
 //! picks them up at once (the distributed notification on macOS, `RegNotifyChangeKeyValue` on Windows).
 //!
-//! The candidate window's skin (`candidateSkin` on macOS: "glass" | "glyph" | "christmas" | "home"; `CandidateSkin` DWORD on
-//! Windows: 0 to 3 in that order; a skin package's id, or 4 with the id in `CandidatePack`) follows the skin worn in the closet (`Companion.json` `skin`): [`CandidateSkin::worn`] maps it and
-//! [`sync_candidate_skin`] writes it when the companion starts and whenever the worn skin changes. Only the companion
-//! writes it; the input methods read it and switch live.
+//! The candidate window's skin (`candidateSkin` on macOS: "glass" | "glyph" | "christmas" | "home", or a skin package's id;
+//! `CandidateSkin` DWORD on Windows: 0 to 3 in that order, or 4 with the id in `CandidatePack`) is what the closet wears. It
+//! is kept only there: the input methods store the first one (an upgrade keeps the glass) and have it in their menus too.
 //!
 //! Missing values read as the input method's own fallbacks (`Preferences` in `Sources/Engine.swift`, the getters in
 //! `Windows/TextService/TextService.cpp` and `Windows/UI/CandidateWindow.cpp`).
@@ -90,7 +89,7 @@ impl TypingSeat {
     }
 }
 
-/// Which candidate window the input method draws: 字景 (default, `Companion.json` skin "glyph"), 日常玻璃, a festival's skin
+/// Which candidate window the input method draws: 字景 (default), 日常玻璃, a festival's skin
 /// that is kept on after its days, or a skin package by its id ([`crate::packs`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
@@ -118,11 +117,6 @@ impl From<CandidateSkin> for String {
 impl CandidateSkin {
     const ALL: [Self; 4] = [Self::Glass, Self::Glyph, Self::Christmas, Self::Home];
 
-    /// The candidate window of a closet skin: the same name, but for the glass, which the closet calls "daily".
-    pub fn worn(closet_skin: &str) -> Self {
-        if closet_skin == "daily" { Self::Glass } else { Self::from_key(closet_skin) }
-    }
-
     fn key(&self) -> &str {
         match self {
             Self::Glass => "glass",
@@ -147,17 +141,6 @@ impl CandidateSkin {
     fn from_registry(value: u32, pack: Option<String>) -> Self {
         Self::ALL.get(value as usize).cloned().or_else(|| pack.filter(|id| value == 4 && crate::packs::is_id(id)).map(Self::Pack)).unwrap_or_default()
     }
-}
-
-/// Makes the input method's candidate skin the one the closet wears. Writes (and so wakes the input method) only when
-/// it differs; returns whether it wrote.
-pub fn sync_candidate_skin(store: &dyn SettingsStore, closet_skin: &str) -> Result<bool, SettingsError> {
-    let want = CandidateSkin::worn(closet_skin);
-    if store.read()?.candidate_skin == want {
-        return Ok(false);
-    }
-    store.write(&Change::CandidateSkin(want))?;
-    Ok(true)
 }
 
 /// Hands the input method the emergency switches; writes only when they differ. No list yet (`None`) leaves what is there.
@@ -321,7 +304,7 @@ pub enum Change {
     /// companion itself, never by a page: 1 exactly while sharing and 「顯示 App 名稱」 are on, else 0. On macOS the
     /// desk is asked over XPC instead, so this is [`SettingsError::Unsupported`] there.
     ActivityShareAppName(bool),
-    /// The candidate window's skin; written by the companion itself when the closet's worn skin changes.
+    /// The candidate window's skin, worn in the closet.
     CandidateSkin(CandidateSkin),
     /// The whole list; from the signed update list only.
     #[serde(skip)]
@@ -1091,31 +1074,15 @@ mod tests {
     }
 
     #[test]
-    fn the_candidate_skin_follows_the_closet_on_both_platforms() {
-        assert_eq!(CandidateSkin::worn("glyph"), CandidateSkin::Glyph);
-        assert_eq!(CandidateSkin::worn("daily"), CandidateSkin::Glass);
-        assert_eq!(CandidateSkin::worn("soft_gel"), CandidateSkin::Pack("soft_gel".into()));
-        for other in ["", "../x", "Soft-Gel"] {
-            assert_eq!(CandidateSkin::worn(other), CandidateSkin::Glyph, "{other}");
-        }
+    fn a_skin_worn_in_the_closet_is_the_input_methods_own_setting() {
         let tmp = tempfile::tempdir().unwrap();
         for store in stores(tmp.path()) {
             assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glyph, "{:?}: 字景 is the default", store.platform());
-            // Wearing the default writes nothing.
-            assert!(!sync_candidate_skin(store.as_ref(), "glyph").unwrap());
-            // A package goes on by its id.
-            assert!(sync_candidate_skin(store.as_ref(), "soft_gel").unwrap());
-            assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Pack("soft_gel".into()));
-            assert!(!sync_candidate_skin(store.as_ref(), "soft_gel").unwrap());
-            assert!(sync_candidate_skin(store.as_ref(), "daily").unwrap());
-            assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glass);
-            assert!(!sync_candidate_skin(store.as_ref(), "daily").unwrap());
-            // And 字景 comes back, once.
-            assert!(sync_candidate_skin(store.as_ref(), "glyph").unwrap());
-            assert_eq!(store.read().unwrap().candidate_skin, CandidateSkin::Glyph);
-            assert!(!sync_candidate_skin(store.as_ref(), "glyph").unwrap());
-            // The other settings are untouched.
-            assert!(!store.read().unwrap().simplified);
+            for id in ["glass", "soft_gel", "christmas", "glyph"] {
+                let change = serde_json::from_value(serde_json::json!({ "key": "candidateSkin", "value": id })).unwrap();
+                assert_eq!(store.write(&change).unwrap().candidate_skin, CandidateSkin::from_key(id));
+                assert_eq!(serde_json::to_value(store.read().unwrap()).unwrap()["candidateSkin"], id);
+            }
         }
     }
 

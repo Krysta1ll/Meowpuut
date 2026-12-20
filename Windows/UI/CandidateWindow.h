@@ -54,6 +54,8 @@ struct CandidateWindowOptions {
 // comes off between two words (docs/FESTIVALS.md), not under the person's eyes. The rest of `options` is kept.
 void loadCandidateSettings(CandidateWindowOptions &options);
 void saveCandidateTextSize(CandidateTextSize size);
+CandidateSkin storedCandidateSkin(); // the person's own, under any festival's
+void saveCandidateSkin(CandidateSkin skin); // not a package
 
 // The festival of the device's own date, for the taskbar menu.
 struct FestivalToday {

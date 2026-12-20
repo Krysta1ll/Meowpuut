@@ -627,10 +627,6 @@ fn companion_read(state: tauri::State<'_, AppState>) -> Result<CompanionState, S
 #[tauri::command]
 async fn companion_update(app: AppHandle, state: tauri::State<'_, AppState>, patch: Patch) -> Result<CompanionState, String> {
     let updated = state.companion.update(&patch, clock::now().wall()).map_err(text)?;
-    // The worn skin decides the candidate window too.
-    if patch.skin.is_some() {
-        let _ = settings::sync_candidate_skin(state.settings.as_ref(), &updated.skin);
-    }
     if patch.share.is_some() || patch.share_limit.is_some() || patch.share_app.is_some() || patch.share_track.is_some() {
         state.sharing.sync(&app);
     }
@@ -918,13 +914,9 @@ pub fn run() {
                     let _ = window.set_size(tauri::LogicalSize::new(w, h));
                 }
             }
-            // Once at start: the input method wears what the closet says even if the file changed behind our back.
             {
                 let state = app.state::<AppState>();
                 let _ = settings::sync_remote_off(state.settings.as_ref(), state.updates.off_rules());
-                if let Ok(worn) = state.companion.read() {
-                    let _ = settings::sync_candidate_skin(state.settings.as_ref(), &worn.skin);
-                }
             }
             settle_on_open(app.handle().clone());
             #[cfg(all(target_os = "macos", feature = "devcapture"))]

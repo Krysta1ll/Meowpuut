@@ -47,5 +47,9 @@ int main() {
     require(!fresh.mixedJapanese && fresh.storeScript && fresh.start == zhuyinTraditional, "fresh install starts off with the regional script");
     const auto chosen = firstRun(false, true, "TW", {});
     require(!chosen.mixedJapanese && !chosen.storeScript, "a stored script is never replaced");
+
+    require(firstSkin(true, false) == FirstSkin::Glass, "an upgrade keeps the glass");
+    require(firstSkin(false, false) == FirstSkin::Paper, "a new install starts in 字景");
+    require(firstSkin(true, true) == FirstSkin::Keep && firstSkin(false, true) == FirstSkin::Keep, "a chosen skin is never replaced");
     std::cout << "input_defaults_test passed\n";
 }

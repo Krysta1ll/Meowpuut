@@ -446,6 +446,16 @@ void saveFestivalOutfits(bool on) {
     saveSetting(L"FestivalOutfits", REG_DWORD, &value, sizeof value);
 }
 
+CandidateSkin storedCandidateSkin() {
+    DWORD value = 0;
+    return readDword(kSettings, L"CandidateSkin", value) && value <= static_cast<DWORD>(CandidateSkin::Pack) ? static_cast<CandidateSkin>(value) : CandidateSkin::Paper;
+}
+
+void saveCandidateSkin(CandidateSkin skin) {
+    const DWORD value = static_cast<DWORD>(skin);
+    saveSetting(L"CandidateSkin", REG_DWORD, &value, sizeof value);
+}
+
 void loadCandidateSettings(CandidateWindowOptions &o) {
     const auto read = [](const wchar_t *name, DWORD missing) {
         DWORD value = 0;
@@ -453,8 +463,7 @@ void loadCandidateSettings(CandidateWindowOptions &o) {
     };
     const DWORD size = read(L"CandidateTextSize", static_cast<DWORD>(CandidateTextSize::Standard));
     o.textSize = size <= static_cast<DWORD>(CandidateTextSize::Large) ? static_cast<CandidateTextSize>(size) : CandidateTextSize::Standard;
-    const DWORD skin = read(L"CandidateSkin", static_cast<DWORD>(CandidateSkin::Paper));
-    o.skin = skin <= static_cast<DWORD>(CandidateSkin::Pack) ? static_cast<CandidateSkin>(skin) : CandidateSkin::Paper;
+    o.skin = storedCandidateSkin();
     wchar_t pack[68]{}; // a list of one id
     DWORD bytes = sizeof pack;
     o.pack.clear();

@@ -20,7 +20,7 @@ export type * from "./lounge_types";
 
 export type Platform = "mac" | "windows";
 export type FestivalKey = "christmas" | "home";
-/** The closet's skins: `daily` 日常玻璃, `glyph` 字景, a festival's skin kept on after its days, or a skin package's id. */
+/** The closet's skins: `glass` 日常玻璃, `glyph` 字景, a festival's skin kept on after its days, or a skin package's id. */
 export type SkinKey = string;
 /** A skin package (src-tauri/src/packs.rs). */
 export interface SkinPack {
@@ -149,7 +149,7 @@ export interface Settings {
   mixJapanese: boolean;
   candidateTextSize: TextSize;
   /** Which candidate window the input method draws; follows the worn skin ("glyph" = 字景, else "glass"). */
-  candidateSkin: string;
+  candidateSkin: SkinKey;
   /** Candidates in the closed row. */
   candidateCount: 5 | 7 | 9;
   candidateDirection: "row" | "column";
@@ -194,7 +194,6 @@ export type Switch = "record" | "share" | "app" | "track" | "cloud";
 
 export interface CompanionState {
   firstRunDone: boolean;
-  skin: SkinKey;
   cloudOptIn: boolean;
   catsOut: boolean;
   achievementsOn: boolean;
@@ -207,7 +206,6 @@ export interface CompanionState {
 
 export interface CompanionPatch {
   firstRunDone?: boolean;
-  skin?: SkinKey;
   cloudOptIn?: boolean;
   catsOut?: boolean;
   achievementsOn?: boolean;
@@ -332,6 +330,7 @@ export type Change =
   | { key: "simplified"; value: boolean }
   | { key: "mixJapanese"; value: boolean }
   | { key: "candidateTextSize"; value: TextSize }
+  | { key: "candidateSkin"; value: SkinKey }
   | { key: "candidateCount"; value: 5 | 7 | 9 }
   | { key: "candidateDirection"; value: "row" | "column" }
   | { key: "candidateFace"; value: "clear" | "pixel" }
@@ -427,7 +426,7 @@ const fake = {
     deskPets: true, catsOn: true, typingSeat: "split", activityStats: params.has("activity"), activityPaused: false, activityHidden: ["com.apple.Safari"],
   } as Settings,
   companion: {
-    firstRunDone: true, skin: "glyph", cloudOptIn: false, catsOut: true, achievementsOn: true, updatesOn: true, skinsOn: true,
+    firstRunDone: true, cloudOptIn: false, catsOut: true, achievementsOn: true, updatesOn: true, skinsOn: true,
     progress: { epoch: 1, lastDay: 0, lifetimeDays: 0, maxDayGraphemes: 0, unlocked: ["CHARS_1", "LOCAL_DAWN"] },
     share: { on: false, showApp: false, showTrack: false, limit: "hour", endsAtMs: 0, day: 0 }, explained: [],
   } as CompanionState,
@@ -526,8 +525,6 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
     case "companion_update": {
       const { share, shareApp, shareTrack, shareLimit, explained, ...rest } = args!.patch as CompanionPatch;
       Object.assign(fake.companion, rest);
-      // As the companion does: the worn skin decides the candidate window.
-      if (rest.skin) fake.settings.candidateSkin = rest.skin === "daily" ? "glass" : rest.skin;
       const sh = fake.companion.share;
       if (share !== undefined) sh.on = share;
       if (shareApp !== undefined) sh.showApp = shareApp;

@@ -96,9 +96,18 @@ final class Preferences: ObservableObject {
     @Published var candidateWindowSize: CandidateWindowSize = .standard {
         didSet { save(candidateWindowSize.rawValue, "candidateWindowSize") }
     }
-    /// The candidate window's skin (docs/SETTINGS.md `candidateSkin`). The companion app writes it
-    /// when the worn skin changes in the closet; the input method only reads it (nothing here writes the key).
-    @Published var candidateSkin: CandidateSkin = .glyph
+    /// The candidate window's skin (docs/SETTINGS.md `candidateSkin`): chosen in the menu here or in the companion app's closet.
+    @Published var candidateSkin: CandidateSkin = .glyph { didSet { save(candidateSkin.id, "candidateSkin") } }
+    /// With no skin stored, stores the first one, once: the glass, the only window there was, where an earlier version ran;
+    /// 字景 for a new install. Every version makes the modules folder when it starts and nothing else does (the companion app
+    /// may have written settings before the input method first ran), so this must come before `reload()`.
+    static func settleSkin(_ defaults: SettingsStore, in directory: URL) {
+        guard defaults.object(forKey: "candidateSkin") == nil else { return }
+        let ranBefore = FileManager.default.fileExists(atPath: directory.appendingPathComponent("Modules").path)
+        defaults.set((ranBefore ? CandidateSkin.glass : .glyph).id, forKey: "candidateSkin")
+        // Not left to the timer: ended before it, the next start would find the folder and no skin.
+        defaults.flush()
+    }
     /// The features a signed update list turned off in this build (docs/SETTINGS.md `remoteOff`). Only the companion app writes the key.
     private(set) var turnedOff: Set<String> = []
     static func turnedOff(_ rules: [String], build: Int) -> Set<String> {
@@ -179,6 +188,9 @@ final class Preferences: ObservableObject {
         let mix = MixJapaneseDefault.resolve(stored: storedMix, existingInstall: earlier)
         mixFallback = mix.value
         if mix.needsWrite { defaults.set(mix.value, forKey: "mixJapanese") }
+        #if os(macOS)
+        Self.settleSkin(defaults, in: Self.directory)
+        #endif
         load()
         reload()
         #if os(macOS)

@@ -85,6 +85,26 @@ func runSettingsSmoke(_ h: inout SmokeHarness) {
     live.set("zhuyin", forKey: "inputMode"); live.flush()
     h.check(SettingsStore.read(file(c))?["inputMode"] as? String == "zhuyin", "檔案消失或損壞後下一次寫入會重建")
 
+    // The first skin: the glass where an earlier version ran (its modules folder), 字景 for a new install, and never again.
+    func settled(ranBefore: Bool, stored: [String: Any]? = nil) -> (URL, String?) {
+        let folder = fresh()
+        if ranBefore { try? FileManager.default.createDirectory(at: folder.appendingPathComponent("Modules"), withIntermediateDirectories: true) }
+        if let stored { replaceFile(folder, stored) }
+        let store = SettingsStore(directory: folder, watch: false)
+        Preferences.settleSkin(store, in: folder)
+        return (folder, SettingsStore.read(file(folder))?["candidateSkin"] as? String)
+    }
+    h.check(settled(ranBefore: true).1 == "glass" && settled(ranBefore: true, stored: ["inputMode": "pinyin", "mixJapanese": false]).1 == "glass",
+            "舊版升級：候選窗留在日常玻璃")
+    let new = settled(ranBefore: false)
+    h.check(new.1 == "glyph" && settled(ranBefore: false, stored: ["deskPets": true, "mixJapanese": true]).1 == "glyph",
+            "新安裝：候選窗是字景，陪伴 App 先寫過設定也一樣")
+    try? FileManager.default.createDirectory(at: new.0.appendingPathComponent("Modules"), withIntermediateDirectories: true)
+    let again = SettingsStore(directory: new.0, watch: false)
+    Preferences.settleSkin(again, in: new.0)
+    h.check(SettingsStore.read(file(new.0))?["candidateSkin"] as? String == "glyph", "新安裝第二次啟動還是字景")
+    h.check(["glyph", "glass", "soft_gel"].allSatisfy { (id: String) in settled(ranBefore: true, stored: ["candidateSkin": id]).1 == id }, "已經選過的皮膚不動")
+
     // The real Preferences read through the file: a value written by another process reaches the published setting.
     let preferences = Preferences.shared
     preferences.flushSettings()
@@ -107,7 +127,7 @@ func runSettingsSmoke(_ h: inout SmokeHarness) {
     let all = SettingsStore.read(file(Preferences.directory)) ?? [:]
     let known: Set<String> = ["simplified", "inputMode", "modulesEnabled", "rememberChoices", "catGlassSkin", "catPlacement", "candidateTone",
         "candidateTextSize", "candidateWindowSize", "glassStrength", "effectsLevel", "keySound", "keySoundVolume", "candidatePalette", "glassShape",
-        "festivalOutfits", "festivalsSkipped", "keyboardBackend", "candidatePins", "mixJapanese"]
+        "festivalOutfits", "festivalsSkipped", "keyboardBackend", "candidatePins", "mixJapanese", "candidateSkin"]
     h.check(Set(all.keys).isSubset(of: known), "設定檔只有已知的設定名稱")
     h.check(all.filter { $0.value is [String: Any] }.map(\.key) == ["candidatePins"], "設定檔裡唯一的字典是使用者釘選的字")
     let text = (try? String(contentsOf: file(Preferences.directory), encoding: .utf8)) ?? ""

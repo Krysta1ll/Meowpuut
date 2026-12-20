@@ -12,7 +12,7 @@
 ## 今天穿哪一款
 
 1. `festivalOutfits`（節日自動換裝）開著、當天在表裡、而且它的 id 不在 `festivalsSkipped` 裡：穿節日的皮膚。
-2. 否則穿 `candidateSkin`。選了「留著穿」的人，`candidateSkin` 就是 `christmas` 或 `home`，過了節日也穿著。
+2. 否則穿 `candidateSkin`。選了「留著穿」的人，`candidateSkin` 就是 `christmas` 或 `home`，過了節日也穿著。選單的「字景／日常玻璃」換的是這個值，節日那幾天仍穿節日的皮膚。
 
 皮膚在開始打一段新的字時決定。候選窗開著時跨過 0:00，當場不換，下一段才換。
 

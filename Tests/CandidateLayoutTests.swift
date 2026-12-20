@@ -242,6 +242,21 @@ private func checkFestivals(_ h: inout SmokeHarness) {
     preferences.festivalOutfits = false
     h.check(worn == .christmas && notThisTime == preferences.candidateSkin && nextYear == .christmas
             && preferences.wornSkin(on: day) == preferences.candidateSkin, "節日自動換裝，「這次不換」只管那一年，關掉就不換")
+    // The menu changes the everyday skin, whatever a festival puts over it.
+    let own = preferences.candidateSkin, t = InterfaceText(simplified: false)
+    preferences.festivalOutfits = true
+    preferences.festivalsSkipped = []
+    func skins(_ date: Date) -> (title: String, choices: [CandidateMenu.Choice]) { CandidateMenu.groups(t, preferences, on: date)[0] }
+    let plain = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 11, day: 25, hour: 12))!
+    for skin in [CandidateSkin.glass, .glyph] {
+        let applied = applyAppearance("skin:\(skin.id)")
+        h.check(applied && preferences.wornSkin(on: plain) == skin && preferences.wornSkin(on: day) == .christmas
+                && preferences.defaults.string(forKey: "candidateSkin") == skin.id
+                && skins(plain).title == "皮膚" && skins(day).title == "平常的皮膚"
+                && skins(day).choices.filter(\.on).map(\.command) == ["skin:\(skin.id)"], "選單換成 \(skin.id)，節日那幾天仍穿節日的")
+    }
+    h.check(!applyAppearance("skin:christmas"), "選單只換字景和日常玻璃")
+    preferences.candidateSkin = own
     (preferences.festivalOutfits, preferences.festivalsSkipped) = (was, skipped)
 }
 

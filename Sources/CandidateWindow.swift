@@ -41,6 +41,9 @@ enum CandidateSkin: Equatable {
     /// A skin package, by its id (SkinPack.swift).
     case pack(String)
 
+    /// The ones every install has, for the menu; the companion app's closet has them all.
+    static let everyday: [CandidateSkin] = [.glyph, .glass]
+
     /// 字景 for nothing.
     static func stored(_ value: String?) -> CandidateSkin {
         switch value {
@@ -386,7 +389,12 @@ enum CandidateMenu {
         func all<V: RawRepresentable & Equatable>(_ key: String, _ values: [V], _ now: V, _ name: (V) -> String) -> [Choice] {
             values.map { Choice(name: name($0), command: "\(key):\($0.rawValue)", on: $0 == now) }
         }
+        // A festival's skin goes over the chosen one for its days.
+        let covered = skin != p.candidateSkin && FestivalDay.on(day)?.skin == skin
         var groups: [(String, [Choice])] = [
+            (covered ? t("平常的皮膚", "平常的皮肤") : t("皮膚", "皮肤"), CandidateSkin.everyday.map {
+                Choice(name: $0 == .glyph ? t("字景", "字景") : t("日常玻璃", "日常玻璃"), command: "skin:\($0.id)", on: $0 == p.candidateSkin)
+            }),
             (t("數量", "数量"), Preferences.candidateCounts.map { Choice(name: String($0), command: "count:\($0)", on: $0 == p.candidateCount) }),
             ("方向", all("direction", CandidateDirection.allCases, p.candidateDirection) { $0.name(t) }),
             ("大小", all("text-size", CandidateTextSize.allCases, p.candidateTextSize) { $0.name(t) }),
