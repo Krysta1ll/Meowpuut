@@ -2,7 +2,7 @@
 //! download from the update list ([`crate::updates`]). Core checks a package each time it is opened, here as in the input
 //! method, so a file that does not hold is the same as none.
 
-use crate::{files, glyph};
+use crate::{files, glyph, updates};
 use chrono::{Datelike, Local, Timelike};
 use meowpuut_ffi::candidate_skin::{MPCandSkin, MPCandSkinColors, MPCandSkinLook, Plate, MP_CAND_SKIN_BLEED};
 use serde::{Deserialize, Serialize};
@@ -42,26 +42,27 @@ impl Packs {
         Self { dir: data_dir.join(FOLDER) }
     }
 
-    /// Every package there is, the newest of each.
-    fn newest(&self) -> Vec<(String, u32, PathBuf)> {
+    /// Every package there is but for those `off`, the newest of each.
+    fn newest(&self, off: &[String]) -> Vec<(String, u32, PathBuf)> {
         let mut all: Vec<_> = std::fs::read_dir(&self.dir).into_iter().flatten().flatten().filter_map(|e| parts(&e.path()).map(|(id, rev)| (id, rev, e.path()))).collect();
+        all.retain(|(id, rev, _)| !off.iter().any(|f| f == updates::PACKS || *f == updates::taken_back(id, *rev)));
         all.sort_by(|a, b| (&a.0, b.1).cmp(&(&b.0, a.1)));
         all.dedup_by(|b, a| a.0 == b.0);
         all
     }
 
-    fn named(&self, id: &str) -> Option<MPCandSkin> {
-        let (.., file) = self.newest().into_iter().find(|p| p.0 == id)?;
+    fn named(&self, id: &str, off: &[String]) -> Option<MPCandSkin> {
+        let (.., file) = self.newest(off).into_iter().find(|p| p.0 == id)?;
         open(&files::read_limited(&file, MAX_BYTES).ok()?)
     }
 
     pub fn revision(&self, id: &str) -> Option<u32> {
-        self.newest().into_iter().find(|p| p.0 == id).map(|p| p.1)
+        self.newest(&[]).into_iter().find(|p| p.0 == id).map(|p| p.1)
     }
 
-    pub fn views(&self) -> Vec<PackView> {
-        let seen = self.newest().into_iter().filter_map(|(id, ..)| {
-            let skin = self.named(&id)?;
+    pub fn views(&self, off: &[String]) -> Vec<PackView> {
+        let seen = self.newest(off).into_iter().filter_map(|(id, ..)| {
+            let skin = self.named(&id, off)?;
             let [hant, hans, ..] = skin.names().map(str::to_owned);
             Some(PackView { id, name: [hant, hans], colors: skin.colors().map(Colors::from) })
         });
@@ -113,7 +114,7 @@ pub struct PackView {
 
 #[tauri::command]
 pub fn skin_packs(state: tauri::State<'_, crate::AppState>) -> Vec<PackView> {
-    state.packs.views()
+    state.packs.views(&state.updates.off())
 }
 
 #[derive(Deserialize)]
@@ -137,16 +138,16 @@ enum Part {
 
 #[tauri::command]
 pub async fn pack_picture(state: tauri::State<'_, crate::AppState>, ask: Ask) -> Result<Response, String> {
-    picture(&state.packs, &ask)
+    picture(&state.packs, &ask, &state.updates.off())
 }
 
 /// One picture of the closet's candidate window. A plate goes `MP_CAND_SKIN_BLEED` past its `w` × `h` box on every side; for the
 /// cats `h` is the row's height, and the header says where they go: their right edge from the row's, their top from its top.
-pub fn picture(packs: &Packs, ask: &Ask) -> Result<Response, String> {
+pub fn picture(packs: &Packs, ask: &Ask, off: &[String]) -> Result<Response, String> {
     if !(1.0..=2000.0).contains(&ask.w) || !(1.0..=2000.0).contains(&ask.h) || !(0.5..=4.0).contains(&ask.scale) {
         return Err("no such size".to_owned());
     }
-    let mut skin = packs.named(&ask.id).ok_or("no such skin")?;
+    let mut skin = packs.named(&ask.id, off).ok_or("no such skin")?;
     let now = Local::now();
     let look = MPCandSkinLook {
         dark: i32::from(ask.dark), hour: now.hour() as f32 + now.minute() as f32 / 60.0, year: now.year() as u32, month: now.month(), day: now.day(), scale: ask.scale,
@@ -196,10 +197,13 @@ mod tests {
         for name in ["soft_gel-2-00.mpskinb", "soft_gel-10-00.mpskinb", "line-1-00.mpskinb", "line-x-00.mpskinb", "Line-3-00.mpskinb", "line-4.mpskinb", "line-5-00.zip"] {
             std::fs::write(packs.dir.join(name), b"x").unwrap();
         }
-        let found: Vec<_> = packs.newest().into_iter().map(|(id, rev, _)| (id, rev)).collect();
+        let found: Vec<_> = packs.newest(&[]).into_iter().map(|(id, rev, _)| (id, rev)).collect();
         assert_eq!(found, [("line".to_owned(), 1), ("soft_gel".to_owned(), 10)]);
+        let off = |features: &[&str]| packs.newest(&features.iter().map(|f| f.to_string()).collect::<Vec<_>>()).into_iter().map(|(id, rev, _)| (id, rev)).collect::<Vec<_>>();
+        assert_eq!(off(&["skin/soft_gel@10", "skin/line@2"]), [("line".to_owned(), 1), ("soft_gel".to_owned(), 2)], "only that revision");
+        assert_eq!(off(&["signed-skins"]), []);
         // None of them is a package.
-        assert!(packs.views().is_empty());
+        assert!(packs.views(&[]).is_empty());
         assert!(!packs.keep("line", 9, &"0".repeat(64), b"x").unwrap() && packs.revision("line") == Some(1));
     }
 
@@ -214,7 +218,7 @@ mod tests {
         assert!(!packs.keep("soft_gel", 2, &"0".repeat(64), bytes).unwrap(), "not the revision inside");
         assert!(packs.keep("soft_gel", 1, &"0".repeat(64), bytes).unwrap());
         assert_eq!(std::fs::read_dir(&packs.dir).unwrap().count(), 1);
-        assert_eq!(packs.views()[0].name, ["軟膠", "软胶"]);
+        assert_eq!(packs.views(&[])[0].name, ["軟膠", "软胶"]);
     }
 
     #[test]

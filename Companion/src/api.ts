@@ -62,6 +62,8 @@ export interface UpdatesView {
   /** What this build brought, and whether that was shown yet. */
   this: Notes | null;
   fresh: boolean;
+  /** What is turned off from afar in this build. */
+  off: string[];
 }
 export type TextSize = "small" | "standard" | "large";
 export type TypingSeat = "split" | "glass";
@@ -580,12 +582,12 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
     }
     case "updates_view":
     case "updates_check": {
-      // `?update=new` has a newer 喵撲, `?update=done` is the first open after one.
+      // `?off=home-scene` turns a feature off; `?update=new` has a newer 喵撲, `?update=done` is the first open after one.
       const [build, how] = [platform === "windows" ? 4 : 37, params.get("update")];
       const notes = { hant: ["候選窗固定顯示 7 個，展開看全部", "皮膚換成字景"], hans: ["候选窗固定显示 7 个，展开看全部", "皮肤换成字景"] };
       return {
         checks: true, build, checkedMs: Date.now() - 600_000, failed: how === "failed", newer: how === "new" ? { version: `26A${String(build + 1).padStart(3, "0")}`, build: build + 1, notes } : null,
-        this: how === "done" ? notes : null, fresh: how === "done", skins: [],
+        this: how === "done" ? notes : null, fresh: how === "done", off: params.get("off")?.split(",") ?? [], skins: [],
       } satisfies UpdatesView & { skins: string[] };
     }
     case "skin_packs":

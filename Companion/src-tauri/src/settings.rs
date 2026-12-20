@@ -160,6 +160,14 @@ pub fn sync_candidate_skin(store: &dyn SettingsStore, closet_skin: &str) -> Resu
     Ok(true)
 }
 
+/// Hands the input method the emergency switches; writes only when they differ. No list yet (`None`) leaves what is there.
+pub fn sync_remote_off(store: &dyn SettingsStore, rules: Option<Vec<String>>) -> Result<(), SettingsError> {
+    match rules {
+        Some(rules) if store.read()?.remote_off != rules => store.write(&Change::RemoteOff(rules)).map(drop),
+        _ => Ok(()),
+    }
+}
+
 /// The hidden-apps list as the desk keeps it: trimmed, no blanks, at most 255 bytes each, no repeats (ignoring case),
 /// in the order given, at most [`MAX_HIDDEN`].
 pub fn clean_hidden(ids: &[String]) -> Vec<String> {
@@ -264,6 +272,8 @@ pub struct Settings {
     pub festival_outfits: bool,
     /// The festivals not worn this time, by id (`home-2027`; festivals.rs).
     pub festivals_skipped: Vec<String>,
+    /// The emergency switches as the update list gave them ([`crate::updates::Updates::off_rules`]).
+    pub remote_off: Vec<String>,
     /// 日常玻璃's colour family (`candidatePalette`).
     pub palette: Option<String>,
     /// 日常玻璃's shape (`glassShape`).
@@ -313,6 +323,9 @@ pub enum Change {
     ActivityShareAppName(bool),
     /// The candidate window's skin; written by the companion itself when the closet's worn skin changes.
     CandidateSkin(CandidateSkin),
+    /// The whole list; from the signed update list only.
+    #[serde(skip)]
+    RemoteOff(Vec<String>),
 }
 
 #[derive(Debug)]
@@ -435,6 +448,7 @@ impl MacSettings {
             tone: Some(pick("candidateTone", &TONES, "system")),
             festival_outfits: flag("festivalOutfits").unwrap_or(true),
             festivals_skipped: strings("festivalsSkipped"),
+            remote_off: strings("remoteOff"),
             palette: Some(pick("candidatePalette", &PALETTES, "rose")),
             glass_shape: Some(pick("glassShape", &SHAPES, "capsule")),
             desk_pets: flag("deskPets").unwrap_or(true),
@@ -484,6 +498,7 @@ impl MacSettings {
             Change::ActivityHidden(ids) => ("activityHidden", Value::from(clean_hidden(ids))),
             Change::ActivityShareAppName(_) => return Err(SettingsError::Unsupported("the desk's app-name gate (XPC asks instead)")),
             Change::CandidateSkin(skin) => ("candidateSkin", Value::from(skin.key())),
+            Change::RemoteOff(rules) => ("remoteOff", Value::from(rules.clone())),
         })
     }
 
@@ -604,6 +619,7 @@ impl<R: Registry> SettingsStore for WindowsSettings<R> {
             tone: None,
             festival_outfits: r.get_dword("FestivalOutfits")?.is_none_or(|v| v != 0),
             festivals_skipped: r.get_strings("FestivalsSkipped")?.unwrap_or_default(),
+            remote_off: r.get_strings("RemoteOff")?.unwrap_or_default(),
             palette: None,
             glass_shape: None,
             desk_pets: r.get_dword("DeskPets")?.is_none_or(|v| v != 0),
@@ -644,6 +660,7 @@ impl<R: Registry> SettingsStore for WindowsSettings<R> {
             Change::ModeHint(on) => r.set_dword("ModeHint", u32::from(*on))?,
             Change::FestivalOutfits(on) => r.set_dword("FestivalOutfits", u32::from(*on))?,
             Change::FestivalsSkipped(ids) => r.set_strings("FestivalsSkipped", ids)?,
+            Change::RemoteOff(rules) => r.set_strings("RemoteOff", rules)?,
             Change::Tone(_) => return Err(SettingsError::Unsupported("light and dark")),
             Change::InputMode(_) => return Err(SettingsError::Unsupported("the input mode")),
             Change::Palette(_) => return Err(SettingsError::Unsupported("the colour family")),
@@ -1058,6 +1075,19 @@ mod tests {
         assert_eq!(parse(r#"{"key":"typingSeat","value":"glass"}"#), Change::TypingSeat(TypingSeat::Glass));
         assert_eq!(parse(r#"{"key":"activityHidden","value":["x.y"]}"#), Change::ActivityHidden(vec!["x.y".into()]));
         assert_eq!(parse(r#"{"key":"deskPets","value":false}"#), Change::DeskPets(false));
+    }
+
+    #[test]
+    fn the_emergency_switches_reach_both_platforms() {
+        let tmp = tempfile::tempdir().unwrap();
+        for store in stores(tmp.path()) {
+            let rules = vec!["skin/soft_gel@1:0:9".to_owned()];
+            sync_remote_off(store.as_ref(), Some(rules.clone())).unwrap();
+            sync_remote_off(store.as_ref(), None).unwrap();
+            assert_eq!(store.read().unwrap().remote_off, rules, "{:?}", store.platform());
+            sync_remote_off(store.as_ref(), Some(vec![])).unwrap();
+            assert!(store.read().unwrap().remote_off.is_empty());
+        }
     }
 
     #[test]

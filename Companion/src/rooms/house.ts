@@ -140,11 +140,13 @@ const flag = (id: SkinId): string => (feastOf(id) ? `<b class="flag">${tt(feastO
 const onDay = ([m, d]: [number, number]): string => t(`${m} 月 ${d} 日`, `${m} 月 ${d} 日`);
 
 const nameOf = (id: SkinId): string => (feastOf(id) ? tt(feastOf(id)!.name) : packOf(id) ? tt(packOf(id)!.name) : id === "zi" ? t("字景", "字景") : now().palette === null ? t("日常玻璃", "日常玻璃") : paletteName(paletteOf(id)));
+/** 「回家」's flight, unless it is turned off from afar. */
+const flies = () => !store.updates.off.includes("home-scene");
 const lookOf = (id: SkinId): Look => {
   const s = now();
   return {
     skin: packOf(id) ?? (id === "zi" ? "glyph" : feastOf(id) ? (id as FestivalKey) : "glass"), palette: id.startsWith(GLASS) ? paletteOf(id) : "rose", shape: s.glassShape ?? "capsule", count: s.candidateCount, column: s.candidateDirection === "column",
-    size: s.candidateTextSize, pixel: s.candidateFace === "pixel", picture: s.candidatePicture, place: store.road?.here ?? 0,
+    size: s.candidateTextSize, pixel: s.candidateFace === "pixel", picture: s.candidatePicture && (id !== "home" || flies()), place: store.road?.here ?? 0,
   };
 };
 const PAGE = { light: ["#FFFEFA", "#1E1C1A"], dark: ["#1D1B19", "#E9E4D6"] };
@@ -293,7 +295,7 @@ export class House {
   }
 
   private outside(): HTMLCanvasElement | null {
-    if (wornId() !== "home") return (this.sky = null);
+    if (wornId() !== "home" || !flies()) return (this.sky = null);
     const minute = Math.floor(Date.now() / 60_000);
     if (!this.sky || this.skyAt !== minute) {
       const { x0, x1, y0, y1 } = this.art.plan.home.win;
@@ -578,11 +580,11 @@ export class House {
 
   /** A small picture of a festival's skin. */
   private swatch(id: SkinId, w: number, h: number): HTMLElement {
-    if (id === "home") return flight(w, h);
+    if (id === "home" && flies()) return flight(w, h);
     const n = document.createElement("span");
     n.className = "swatch";
     n.style.cssText = `width:${w}px;height:${h}px`;
-    const c = candidates({ ...lookOf(id), column: false, picture: true, size: "standard", count: 5 }, isDark() ? "dark" : "light", "sushi");
+    const c = candidates({ ...lookOf(id), column: false, picture: id !== "home", size: "standard", count: 5 }, isDark() ? "dark" : "light", "sushi");
     c.style.cssText += `;position:absolute;right:${w > 120 ? 16 : 5}px;top:${(h - 40) / 2 + 4}px`;
     n.append(c);
     return n;
@@ -928,7 +930,7 @@ export class House {
     }
     const side = document.createElement("div");
     side.className = "side";
-    side.innerHTML = `<h2 class="px p24">${nameOf(id)}${flag(id)}</h2><div class="acts">${this.acts(id)}</div><div class="rows">${id.startsWith(GLASS) ? control("shape") : id === "christmas" ? "" : packOf(id) ? control("picture", t("小貓", "小猫")) : control("face") + control("picture")}${control("size")}</div>`;
+    side.innerHTML = `<h2 class="px p24">${nameOf(id)}${flag(id)}</h2><div class="acts">${this.acts(id)}</div><div class="rows">${id.startsWith(GLASS) ? control("shape") : id === "christmas" ? "" : packOf(id) ? control("picture", t("小貓", "小猫")) : control("face") + (id === "home" && !flies() ? "" : control("picture"))}${control("size")}</div>`;
     return [left, side];
   }
 
@@ -999,10 +1001,17 @@ export class House {
 
   /** Asks whether there is a newer 喵撲: by itself after the rooms are up, or at once when the person asks. */
   private async checkUpdates(atOnce: boolean): Promise<void> {
+    const before = store.updates.off.join();
     const { skins, ...updates } = await api.checkUpdates(atOnce);
     store.updates = updates;
+    const turned = updates.off.join() !== before;
+    if (skins.length || turned) store.packs = await api.skinPacks();
+    if (turned) {
+      // The skin worn or looked at may be gone.
+      this.look = wornId();
+      this.fillAll();
+    }
     if (skins.length) {
-      store.packs = await api.skinPacks();
       this.fill(CLOSET);
       const names = skins.map(nameOf).join("、");
       this.say(t(`衣櫥裡多了${names}`, `衣橱里多了${names}`));

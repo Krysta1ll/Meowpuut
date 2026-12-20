@@ -91,6 +91,39 @@ impl Skin {
     }
 }
 
+/// An emergency switch: `feature` is off in the builds from `min_build` to `max_build`. It can only send a feature back to
+/// something this build already has; whatever the person set counts again when the switch is gone.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Off {
+    feature: String,
+    platform: String,
+    min_build: Option<u32>,
+    max_build: Option<u32>,
+}
+
+/// Every skin package; without them 字景.
+pub const PACKS: &str = "signed-skins";
+/// 「回家」's flight in the candidate window; without it the same window with no picture.
+const HOME_SCENE: &str = "home-scene";
+
+/// One revision of one package, taken back.
+pub fn taken_back(id: &str, revision: u32) -> String {
+    format!("skin/{id}@{revision}")
+}
+
+impl Off {
+    /// The names this platform has. The phones' others mean nothing here.
+    fn is_known(&self) -> bool {
+        let skin = self.feature.strip_prefix("skin/").and_then(|s| s.split_once('@'));
+        [PACKS, HOME_SCENE].contains(&self.feature.as_str()) || skin.is_some_and(|(id, rev)| crate::packs::is_id(id) && rev.parse().is_ok_and(|r: u32| taken_back(id, r) == self.feature))
+    }
+
+    fn range(&self) -> (u32, u32) {
+        (self.min_build.unwrap_or(0), self.max_build.unwrap_or(u32::MAX))
+    }
+}
+
 /// Only the skins of `packs`; what another kind holds is not looked at.
 fn skins<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Skin>, D::Error> {
     let all = Vec::<serde_json::Value>::deserialize(from)?;
@@ -106,6 +139,15 @@ struct List {
     apps: Apps,
     #[serde(default, deserialize_with = "skins")]
     packs: Vec<Skin>,
+    #[serde(default)]
+    off: Vec<Off>,
+}
+
+impl List {
+    fn off(&self, windows: bool) -> impl Iterator<Item = &Off> {
+        let platform = if windows { "windows" } else { "macos" };
+        self.off.iter().filter(move |o| o.platform == platform && o.is_known())
+    }
 }
 
 /// Why a list is not used; the names are the shared cases'.
@@ -188,6 +230,8 @@ pub struct UpdatesView {
     this: Option<Notes>,
     /// It has not been shown since the update.
     fresh: bool,
+    /// What is turned off from afar in this build.
+    off: Vec<String>,
 }
 
 pub struct Updates {
@@ -220,6 +264,28 @@ impl Updates {
         open(&bytes, &signature, &KEY?, now_ms, serial).ok()
     }
 
+    /// The switches of the last list that held, also after it expired and whatever its `rollout`; `None`: there was none yet.
+    fn switches(&self) -> Option<List> {
+        self.kept(0, self.state().serial)
+    }
+
+    /// What the input method keeps (`remoteOff` in docs/SETTINGS.md): `feature:min:max`. It compares its own build, so an
+    /// update that mends a feature has it back before this app is opened.
+    pub fn off_rules(&self) -> Option<Vec<String>> {
+        let rule = |o: &Off| format!("{}:{}:{}", o.feature, o.range().0, o.range().1);
+        Some(self.switches()?.off(self.windows).map(rule).collect())
+    }
+
+    /// What is off in this build.
+    pub fn off(&self) -> Vec<String> {
+        self.off_of(BUILD.parse().expect("build.rs wrote a number"))
+    }
+
+    fn off_of(&self, build: u32) -> Vec<String> {
+        let off = |list: List| list.off(self.windows).filter(|o| (o.range().0..=o.range().1).contains(&build)).map(|o| o.feature.clone()).collect();
+        self.switches().map(off).unwrap_or_default()
+    }
+
     pub fn view(&self, now_ms: i64) -> UpdatesView {
         let build: u32 = BUILD.parse().expect("build.rs wrote a number");
         self.view_of(build, now_ms)
@@ -240,6 +306,7 @@ impl Updates {
             fresh: this.is_some() && state.told != 0 && state.told < build,
             this,
             newer: release.filter(|r| r.build > build && reached),
+            off: self.off_of(build),
         }
     }
 
@@ -283,10 +350,14 @@ impl Updates {
         let _one = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let state = self.state();
         let Some(list) = self.kept(now_ms, state.serial).filter(|l| state.draw.is_some_and(|d| d < l.rollout)) else { return Ok(Vec::new()) };
+        let off = self.off_of(build);
+        if off.iter().any(|f| f == PACKS) {
+            return Ok(Vec::new());
+        }
         let mut new = Vec::new();
         for skin in list.packs.iter().filter(|s| s.size <= crate::packs::MAX_BYTES && s.is_for(self.windows, build, now_ms)) {
             let here = packs.revision(&skin.id);
-            if here.is_some_and(|r| r >= skin.rev) {
+            if here.is_some_and(|r| r >= skin.rev) || off.contains(&taken_back(&skin.id, skin.rev)) {
                 continue;
             }
             let bytes = get(&skin.url, skin.size).filter(|b| b.len() as u64 == skin.size && hex(digest::digest(&digest::SHA256, b).as_ref()) == skin.sha256);
@@ -361,6 +432,29 @@ mod tests {
     }
 
     #[test]
+    fn what_is_turned_off_from_afar() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (windows, mac) = (Updates::new(tmp.path(), true), Updates::new(tmp.path(), false));
+        let now = time("2026-12-20T00:00:00Z").unwrap();
+        windows.take(Some(signed("bad-signature")), now).unwrap();
+        assert_eq!(windows.off_rules(), None, "nothing to hand on before the first list that holds");
+        // At once, whatever the rollout; what this platform does not know is passed over.
+        windows.take(Some(signed("off")), now).unwrap();
+        let rules = ["home-scene:4:5", "skin/soft_gel@1:0:4294967295"].map(str::to_owned).to_vec();
+        assert_eq!(windows.off_rules(), Some(rules.clone()));
+        assert_eq!((windows.off_of(5).len(), windows.off_of(6).len()), (2, 1));
+        assert_eq!((mac.off_of(37), mac.off_of(38)), (vec!["signed-skins".to_owned(), "home-scene".to_owned()], vec!["home-scene".to_owned()]));
+        // No network, a wrong signature, a wrong type and an expired list all leave it as it is.
+        for got in [None, Some(signed("wrong-key")), Some(signed("off-text"))] {
+            windows.take(got, time("2027-03-01T00:00:00Z").unwrap()).unwrap();
+            assert_eq!(windows.off_rules(), Some(rules.clone()));
+        }
+        // A newer list without them has them back.
+        windows.take(Some(signed("off-none")), now).unwrap();
+        assert_eq!(windows.off_rules(), Some(vec![]));
+    }
+
+    #[test]
     fn a_list_that_fails_leaves_the_last_one() {
         let tmp = tempfile::tempdir().unwrap();
         let updates = Updates::new(tmp.path(), true);
@@ -372,6 +466,7 @@ mod tests {
         assert_eq!(newer(4), Some(5));
         assert!(updates.view_of(4, now).failed);
         assert_eq!(updates.view_of(4, time("2027-02-01T00:00:00Z").unwrap()).newer, None, "expired");
+        assert_eq!(updates.off_rules(), Some(vec![]));
         // After the update its notes are news once.
         updates.save(&State { told: 4, ..updates.state() }).unwrap();
         assert!(updates.view_of(5, now).fresh && !updates.view_of(4, now).fresh);

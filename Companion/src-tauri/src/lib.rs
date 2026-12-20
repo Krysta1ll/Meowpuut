@@ -428,6 +428,7 @@ async fn updates_check(app: AppHandle, at_once: bool) -> Result<Checked, String>
         if at_once || on.updates_on || on.skins_on {
             state.updates.check(at_once, now).map_err(text)?;
         }
+        let _ = settings::sync_remote_off(state.settings.as_ref(), state.updates.off_rules());
         let skins = if on.skins_on { state.updates.skins(&state.packs, now).map_err(text)? } else { Vec::new() };
         Ok(Checked { view: state.updates.view(now), skins })
     })
@@ -920,6 +921,7 @@ pub fn run() {
             // Once at start: the input method wears what the closet says even if the file changed behind our back.
             {
                 let state = app.state::<AppState>();
+                let _ = settings::sync_remote_off(state.settings.as_ref(), state.updates.off_rules());
                 if let Ok(worn) = state.companion.read() {
                     let _ = settings::sync_candidate_skin(state.settings.as_ref(), &worn.skin);
                 }
