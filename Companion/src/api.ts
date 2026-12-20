@@ -155,7 +155,7 @@ export interface Settings {
   candidateDirection: "row" | "column";
   /** 字景's candidates in the system face or in pixels. */
   candidateFace: "clear" | "pixel";
-  /** 字景: the place at the right end. */
+  /** 字景: the land and the cats over the words. */
   candidatePicture: boolean;
   /** 中 or 英 by the caret when they change places. */
   modeHint: boolean;

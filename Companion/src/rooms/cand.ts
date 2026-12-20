@@ -20,8 +20,12 @@ const SIZES: Record<TextSize, [number, number]> = { small: [14, 34], standard: [
 const PIXEL = "'Meowpuut Pixel A','PingFang TC','Microsoft JhengHei UI',monospace";
 const UI = "-apple-system,'Segoe UI Variable Text','Segoe UI','PingFang TC','Microsoft JhengHei UI',sans-serif";
 const MAX_WIDTH = 720;
-const LAND = 84;
+/** The strip of land over the words, the rule under it included, and the steps it grows in. */
+const LAND = 52;
+const LAND_STEP = 40;
 const OPEN_ROWS = 5;
+/** Over a card's row, for the cats on its edge (Windows/UI/CandidateLayout.h `kPackMargin`). */
+const OVER = 36;
 
 /** What is typed in the previews, and what comes of it. `*` marks the Japanese word. */
 const SAMPLES = {
@@ -72,7 +76,7 @@ const box = (css: string, html = ""): HTMLElement => {
 };
 
 const lands = new Map<string, Promise<ImageData>>();
-/** The small picture of a place, one pixel a point. The engine draws it; without one (a browser) the paper stays plain. */
+/** The land of a place, one pixel a point. The engine draws it; without one (a browser) the paper stays plain. */
 export function land(place: number, mode: Mode, w: number, h: number): HTMLCanvasElement {
   const cv = document.createElement("canvas");
   [w, h] = [Math.round(w), Math.round(h)];
@@ -124,14 +128,13 @@ function glyphWindow(look: Look, mode: Mode, sample: Sample, open: boolean): HTM
     list.append(b);
   };
   const row = first.reduce((sum, w, i) => sum + of(w, i + 1), 0);
-  let pic = look.picture ? LAND : 0;
+  const pic = look.picture ? LAND : 0;
   let w: number;
   let h: number;
-  let picH: number;
   const tall = look.column && !open;
   if (open) {
-    w = Math.min(MAX_WIDTH, Math.max(row + 24 + pic + 6, 420 + pic));
-    const inner = w - pic - 20;
+    w = Math.min(MAX_WIDTH, Math.max(row + 30, 420));
+    const inner = w - 20;
     const unit = Math.max(44, ...all.slice(0, 40).filter((x) => [...plain(x)].length <= 2 && !x.endsWith("*")).map((x) => of(x, 1)));
     const cols = Math.min(9, Math.max(4, Math.floor(inner / unit)));
     const u = Math.floor(inner / cols);
@@ -146,41 +149,40 @@ function glyphWindow(look: Look, mode: Mode, sample: Sample, open: boolean): HTM
       at += span;
     }
     h = 30 + Math.min(OPEN_ROWS, y + 1) * rh + 6;
-    const bar = box(`position:absolute;left:4px;top:0;width:${w - pic - 8}px;height:28px;display:flex;align-items:center;font:12px ${PIXEL};-webkit-font-smoothing:none;color:${c.mute}`);
+    const bar = box(`position:absolute;left:4px;top:0;width:${w - 8}px;height:28px;display:flex;align-items:center;font:12px ${PIXEL};-webkit-font-smoothing:none;color:${c.mute}`);
     const tabs = isSimplified() ? ["全部", "单字", "词组"] : ["全部", "單字", "詞組"];
     bar.innerHTML = tabs.map((name, i) => `<span style="height:28px;line-height:18px;padding:5px 8px${i ? "" : `;color:${c.ink};box-shadow:inset 0 -2px ${c.red}`}">${name}</span>`).join("") + `<span style="margin-left:auto;margin-right:26px">${all.length}</span>`;
-    body.append(bar, box(`position:absolute;left:${w - pic - 24}px;top:8px`, chevron(c.mute, true)));
-    picH = h - 2;
+    body.append(bar, box(`position:absolute;left:${w - 24}px;top:8px`, chevron(c.mute, true)));
   } else if (tall) {
     const rh = H - 6;
     w = Math.max(96, ...first.map((x, i) => of(x, i + 1) + 10));
-    h = first.length * rh + 6 + (pic ? 46 : 0) + 18;
+    h = first.length * rh + 24;
     first.forEach((x, i) => put(x, i + 1, i === 0, 3, 3 + i * rh, w - 6, rh - 2));
     body.append(box(`position:absolute;left:${(w - 14) / 2}px;top:${first.length * rh + 6}px`, chevron(c.mute)));
-    pic = pic && w - 2;
-    picH = 44;
   } else {
     h = H;
-    w = row + 24 + pic + 6;
+    w = row + 30;
     let x = 4;
     first.forEach((word, i) => {
       const q = of(word, i + 1);
       put(word, i + 1, i === 0, x, 3, q, H - 8);
       x += q;
     });
-    body.append(box(`position:absolute;left:${w - pic - 20}px;top:${(H - 14) / 2}px`, chevron(c.mute)));
-    picH = h - 2;
+    body.append(box(`position:absolute;left:${w - 20}px;top:${(H - 14) / 2}px`, chevron(c.mute)));
   }
-  const root = box(`position:relative;width:${w}px;height:${h}px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18)) drop-shadow(0 5px 12px rgba(0,0,0,${mode === "dark" ? 0.5 : 0.16}));color:${c.ink}`);
-  body.style.cssText = `position:absolute;inset:1px;background:${c.paper};clip-path:var(--step);overflow:hidden`;
+  const root = box(`position:relative;width:${w}px;height:${h + pic}px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.18)) drop-shadow(0 5px 12px rgba(0,0,0,${mode === "dark" ? 0.5 : 0.16}));color:${c.ink}`);
+  body.style.cssText = `position:absolute;left:0;right:0;top:${pic}px;bottom:0`;
   body.prepend(list);
+  const sheet = box(`position:absolute;inset:1px;background:${c.paper};clip-path:var(--step);overflow:hidden`);
   if (pic) {
-    const v = box(`position:absolute;right:0;bottom:0;border-${tall ? "top" : "left"}:1px solid ${c.rule}`);
-    const [pw, ph] = [tall ? pic : pic - 1, tall ? picH - 1 : picH];
-    v.append(look.skin === "home" ? flight(pw, ph, { cats: true }) : land(look.place, mode, pw, ph));
-    body.append(v);
+    // Its middle stays in the middle of the window: both ends are behind the frame.
+    const pw = Math.ceil(w / LAND_STEP) * LAND_STEP;
+    const v = box(`position:absolute;left:${Math.round((w - pw) / 2) - 1}px;top:0;border-bottom:1px solid ${c.rule}`);
+    v.append(look.skin === "home" ? flight(pw, pic - 2, { cats: true }) : land(look.place, mode, pw, pic - 2));
+    sheet.append(v);
   }
-  root.append(box(`position:absolute;inset:0;background:${c.ink};clip-path:var(--step)`), body);
+  sheet.append(body);
+  root.append(box(`position:absolute;inset:0;background:${c.ink};clip-path:var(--step)`), sheet);
   return root;
 }
 
@@ -188,9 +190,11 @@ const WINTER = {
   light: { paper: "#F8FAFC", edge: "#D3DCE5", ink: "#22324A", mute: "#5A6B80", pill: "#3E5872", on: "#FFFFFF" },
   dark: { paper: "#1D2836", edge: "#3A4656", ink: "#E7EDF4", mute: "#93A3B8", pill: "#C08A4A", on: "#1B1209" },
 };
+/** Width the two cats take, and how far their end is from the card's. */
 const SEATS = 65;
+const SEATS_IN = 40;
 
-/** 聖誕: a plain card with snow on its edge, and the cats in their winter things at the right end. */
+/** 聖誕: a plain card with snow on its edge, and the cats in their winter things on it. */
 function christmasWindow(look: Look, mode: Mode, sample: Sample): HTMLElement {
   const c = WINTER[mode];
   const [size, H] = SIZES[look.size];
@@ -200,10 +204,8 @@ function christmasWindow(look: Look, mode: Mode, sample: Sample): HTMLElement {
   const shown = words.slice(0, look.count);
   const of = (w: string, n: number) => widthOf(plain(w), `600 ${size}px ${UI}`) + (w.endsWith("*") ? 13 : 0) + widthOf(String(n), `11px ${UI}`) + 23;
   const rh = H - 6;
-  const seats = look.picture ? SEATS : 0;
-  const w = look.column ? Math.max(96, seats + 20, ...shown.map((x, i) => of(x, i + 1) + 10)) : shown.reduce((sum, x, i) => sum + of(x, i + 1), 0) + 30 + seats;
-  const rows = shown.length * rh + 6;
-  const h = look.column ? rows + (seats ? 46 : 0) + 18 : H;
+  const w = look.column ? Math.max(96, ...shown.map((x, i) => of(x, i + 1) + 10)) : shown.reduce((sum, x, i) => sum + of(x, i + 1), 0) + 30;
+  const h = look.column ? shown.length * rh + 24 : H;
   let x = 5;
   const cells = shown.map((word, i) => {
     const on = i === 0;
@@ -213,21 +215,21 @@ function christmasWindow(look: Look, mode: Mode, sample: Sample): HTMLElement {
     return cell;
   });
   const glow = mode === "dark" ? "filter:drop-shadow(0 0 1.6px rgba(255,237,214,.42));" : "";
-  const [left, top] = look.column ? [(w - SEATS) / 2, rows] : [w - SEATS, 0];
-  const cat = (src: string, at: number, more = "") => `<img src="${src}" alt="" style="position:absolute;left:${left + at}px;top:${top + 6}px;width:39px;height:39px;${more}">`;
-  const root = box(`position:relative;width:${w}px;height:${h}px;color:${c.ink}`);
+  // On the edge, their feet in the snow; on a narrow card in the middle.
+  const left = Math.max((w - SEATS) / 2, w - SEATS_IN - SEATS);
+  const cat = (src: string, at: number, more = "") => `<img src="${src}" alt="" style="position:absolute;left:${left + at}px;top:${OVER - 36}px;width:39px;height:39px;${more}">`;
+  const root = box(`position:relative;width:${w}px;height:${h + OVER}px;color:${c.ink}`);
   root.innerHTML = `
-    <div style="position:absolute;inset:0;border-radius:13px;overflow:hidden;background:${c.paper};box-shadow:inset 0 0 0 .5px ${c.edge}">
-      ${cells.join("")}${seats ? cat(CAT.christmasMimimo, -5, glow) + cat(CAT.christmasMomo, 23) : ""}
-      <span style="position:absolute;${look.column ? `left:${(w - 12) / 2}px;bottom:3px` : `right:${seats + 8}px;top:${(h - 12) / 2}px`}">${chevron(c.mute)}</span>
+    <div style="position:absolute;inset:${OVER}px 0 0;border-radius:13px;overflow:hidden;background:${c.paper};box-shadow:inset 0 0 0 .5px ${c.edge}">
+      ${cells.join("")}
+      <span style="position:absolute;${look.column ? `left:${(w - 12) / 2}px;bottom:3px` : `right:8px;top:${(h - 12) / 2}px`}">${chevron(c.mute)}</span>
     </div>
-    <div style="position:absolute;left:-1px;right:-1px;top:-8px;height:17px;border-style:solid;border-width:0 38px;border-image:url('${CAT.christmasSnow}') 0 76 fill stretch;pointer-events:none"></div>`;
+    ${look.picture ? cat(CAT.christmasMimimo, -5, glow) + cat(CAT.christmasMomo, 23) : ""}
+    <div style="position:absolute;left:-1px;right:-1px;top:${OVER - 8}px;height:17px;border-style:solid;border-width:0 38px;border-image:url('${CAT.christmasSnow}') 0 76 fill stretch;pointer-events:none"></div>`;
   root.style.filter = `drop-shadow(0 1px 1px rgba(0,0,0,.14)) drop-shadow(0 5px 12px rgba(0,0,0,${mode === "dark" ? 0.5 : 0.16}))`;
   return root;
 }
 
-/** Over a package's row, for its cats (Windows/UI/CandidateLayout.h `kPackMargin`). */
-const OVER = 36;
 /** How far a package's picture goes past its box (`MP_CAND_SKIN_BLEED`). */
 const BLEED = 12;
 

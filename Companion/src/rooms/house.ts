@@ -76,7 +76,7 @@ const SETTINGS_OF = {
   face: { name: ["字體", "字体"], options: [["clear", ["清楚", "清楚"]], ["pixel", ["像素", "像素"]]], get: (s) => s.candidateFace, change: (value: "clear" | "pixel") => ({ key: "candidateFace", value }) },
   tone: { name: ["明暗", "明暗"], options: [["system", ["跟系統", "跟系统"]], ["light", ["淺", "浅"]], ["dark", ["深", "深"]]], get: (s) => s.tone, change: (value: "system" | "light" | "dark") => ({ key: "tone", value }) },
   shape: { name: ["外形", "外形"], options: Object.entries(SHAPES), get: (s) => s.glassShape, change: (value: string) => ({ key: "glassShape", value }) },
-  picture: { name: ["右端的風景", "右端的风景"], get: (s) => s.candidatePicture, change: (value: boolean) => ({ key: "candidatePicture", value }) },
+  picture: { name: ["風景和小貓", "风景和小猫"], get: (s) => s.candidatePicture, change: (value: boolean) => ({ key: "candidatePicture", value }) },
   hint: { name: ["換中英時提示", "切换中英时提示"], get: (s) => s.modeHint, change: (value: boolean) => ({ key: "modeHint", value }) },
   festival: { name: ["節日自動換裝", "节日自动换装"], get: (s) => s.festivalOutfits, change: (value: boolean) => ({ key: "festivalOutfits", value }) },
   walk: { name: ["打字時", "打字时"], options: [["split", ["陪走", "陪走"]], ["glass", ["坐著", "坐着"]]], get: (s) => s.typingSeat, change: (value: Settings["typingSeat"]) => ({ key: "typingSeat", value }) },
@@ -585,7 +585,7 @@ export class House {
     n.className = "swatch";
     n.style.cssText = `width:${w}px;height:${h}px`;
     const c = candidates({ ...lookOf(id), column: false, picture: id !== "home", size: "standard", count: 5 }, isDark() ? "dark" : "light", "sushi");
-    c.style.cssText += `;position:absolute;right:${w > 120 ? 16 : 5}px;top:${(h - 40) / 2 + 4}px`;
+    c.style.cssText += `;position:absolute;right:${w > 120 ? 16 : 5}px;bottom:2px;transform:scale(${Math.min(1, (h - 2) / parseFloat(c.style.height))});transform-origin:100% 100%`;
     n.append(c);
     return n;
   }
@@ -627,7 +627,7 @@ export class House {
     n.style.cssText = `position:relative;overflow:hidden;width:${w}px;height:${h}px;background:${paper};color:${ink};font-size:15px`;
     const c = candidates({ ...lookOf(id), column: false }, mode, "sushi", { fit: w - 28 });
     const top = Math.round((h - parseFloat(c.style.height)) / 2) + 12;
-    n.innerHTML = `<span class="typed" style="left:18px;top:${top - (id.startsWith(GLASS) || packOf(id) ? 12 : 30 + (id === "christmas" ? 6 : 0))}px">${typed("sushi", valueOf("way") === "zhuyin")}</span>`;
+    n.innerHTML = `<span class="typed" style="left:18px;top:${top - (id.startsWith(GLASS) || packOf(id) || id === "christmas" ? 12 : 30)}px">${typed("sushi", valueOf("way") === "zhuyin")}</span>`;
     c.style.position = "absolute";
     c.style.left = "14px";
     c.style.top = `${top}px`;
@@ -821,7 +821,7 @@ export class House {
     const tall = b.clientHeight > 150;
     // The small instrument has no room for a column; the panel it opens does.
     const c = candidates(look.column ? { ...look, count: tall ? look.count : 2, picture: tall && look.picture, size: tall ? look.size : "small" } : look, mode, "nihao", { fit: 720 });
-    const zoom = Math.min(1, (b.clientWidth - 24) / parseFloat(c.style.width));
+    const zoom = Math.min(1, (b.clientWidth - 24) / parseFloat(c.style.width), (b.clientHeight - 8) / parseFloat(c.style.height));
     c.style.transform = `scale(${zoom})`;
     c.style.transformOrigin = "0 0";
     const y = Math.max(4, (b.clientHeight - parseFloat(c.style.height) * zoom) / 2);

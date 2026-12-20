@@ -262,7 +262,7 @@ pub struct Settings {
     pub candidate_count: u32,
     pub candidate_direction: Direction,
     pub candidate_face: Face,
-    /// 字景: the place at the right end.
+    /// 字景: the land and the cats over the words.
     pub candidate_picture: bool,
     /// 中 or 英 by the caret when they change places.
     pub mode_hint: bool,

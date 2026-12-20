@@ -7,7 +7,7 @@
 //!   each day is; [`scroll_tile`] draws a stretch of it; [`scroll_roller`] one of the two rollers; [`scroll_share`]
 //!   the picture of 截一段.
 //! * **The lead** (引首): [`lead_info`] (the counts the pictures are made from) and [`lead_picture`].
-//! * **The rooms**: [`road`] (行旅's lanterns and its board) and [`place_picture`] (the candidate window's small land).
+//! * **The rooms**: [`road`] (行旅's lanterns and its board) and [`place_picture`] (the candidate window's land).
 //! * **The first run**: [`guide_picture`].
 //!
 //! Every picture comes back as one binary reply, not JSON: a header of sixteen little-endian `u32` words (the first
@@ -326,14 +326,14 @@ pub struct VignetteAsk {
     pub h: usize,
 }
 
-/// The small picture of a place, the one the candidate window shows at its right end. One pixel is one point.
+/// The land of a place, as the candidate window shows it over its words. One pixel is one point.
 #[tauri::command]
 pub fn place_picture(ask: VignetteAsk) -> Result<Response, String> {
     if ask.w == 0 || ask.w > 1024 || ask.h < 16 || ask.h > 1024 {
         return Err("no such size".to_owned());
     }
     let mut out = vec![0u32; ask.w * ask.h];
-    vignette::draw(&Vignette { place: ask.place, dark: ask.dark, hour: ask.hour, time: 4.0, act: Act::Rest, age: 0.0 }, &mut out, ask.w, ask.h);
+    vignette::draw(&Vignette { place: ask.place, dark: ask.dark, hour: ask.hour, time: 4.0, act: Act::Rest, age: 0.0, walked: 0.0 }, &mut out, ask.w, ask.h);
     Ok(raw(ask.w as u32, ask.h as u32, &[], out.iter().flat_map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8, 255]).collect()))
 }
 
