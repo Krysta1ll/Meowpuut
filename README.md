@@ -152,10 +152,10 @@ git clone --recurse-submodules https://github.com/Krysta1ll/Meowpuut.git
 cd Meowpuut
 bash scripts/build.sh
 .build/Meowpuut.app/Contents/MacOS/Meowpuut --smoke
-bash scripts/package-macos.sh
+MEOWPUUT_DEV_PACKAGE=1 bash scripts/package-macos.sh
 ```
 
-`Engine` 子模組固定了引擎與詞庫的版本。已有 clone 可執行 `git submodule update --init Engine`。`--smoke` 的測試用獨立的偏好設定，不會動到你平常的選詞記錄。安裝檔輸出在 `.build/releases/`。
+`Engine` 子模組固定了引擎與詞庫的版本。已有 clone 可執行 `git submodule update --init Engine`。`--smoke` 的測試用獨立的偏好設定，不會動到你平常的選詞記錄。安裝檔輸出在 `.build/releases/`；`MEOWPUUT_DEV_PACKAGE=1` 表示可以沒有簽好的皮膚包，檔名會帶 `-dev`。
 
 - iPhone、iPad：由獨立的私人客戶端倉庫維護。
 - Android：由獨立的私人客戶端倉庫維護（公開 APK 下載於[Releases](https://github.com/Krysta1ll/Meowpuut/releases)）。

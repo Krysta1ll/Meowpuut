@@ -161,7 +161,7 @@ MINGW_BIN=/path/to/llvm-mingw/bin MEOWPUUT_LEXICON_DIR=/path/to/generated/lexico
 
 需要 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)（0.8.0-alpha.1 用 20261020 的 UCRT macOS 版）、Rust 的 `x86_64-pc-windows-gnullvm`、`i686-pc-windows-gnullvm` 和 `aarch64-pc-windows-gnullvm` 目標（缺少時腳本執行 `rustup target add`），以及 Python 的 Pillow（做圖示）。x64 也可以用 Homebrew 的 mingw-w64 GCC，這時 Rust 目標是 `x86_64-pc-windows-gnu`。x86 只能用 llvm-mingw：Homebrew 的 i686 GCC 用 SJLJ 例外，Rust 的 i686 目標用 DWARF，連結不起來（`_Unwind_Resume` 找不到），腳本會直接說明後停下。DLL 靜態連結 C++ 執行庫和 Rust 核心，只依賴 Windows 內建的 DLL（UCRT、d2d1、DWrite、ole32 等）。
 
-發佈包的內容：`x64/MeowpuutTextService.dll`、`x64/MeowpuutDesk.exe` 和 `x86/MeowpuutTextService.dll`（Arm64 包是 `arm64/MeowpuutTextService.dll` 和 `arm64/MeowpuutDesk.exe`）、`Assets/`（貓和節日的圖，含貓窩用的坐姿、開心、睡覺、走路、轉身、抬頭、拎起、掉落等圖和它們的 `desk.json`，保留所有權利）、`lexicon/`（`mimo_base.bin`、`native-japanese.tsv`）、`Licenses/`（`export-windows-lexicon.py` 寫的聲明，含 `Meowpuut-MIT.txt` 和 `Meowpuut-Artwork.txt`，加上 LLVM、MinGW-w64 和 Rust 標準庫的授權）、`THIRD_PARTY.md`、安裝腳本、`installscript.vdf`（Steam 用，見下面），以及 `BUILD-INFO.md`（commit、編譯器版本、每個檔案的 SHA-256）。
+發佈包的內容：`x64/MeowpuutTextService.dll`、`x64/MeowpuutDesk.exe` 和 `x86/MeowpuutTextService.dll`（Arm64 包是 `arm64/MeowpuutTextService.dll` 和 `arm64/MeowpuutDesk.exe`）、`Assets/`（貓和節日的圖，含貓窩用的坐姿、開心、睡覺、走路、轉身、抬頭、拎起、掉落等圖和它們的 `desk.json`，保留所有權利）、`Skins/`（簽好的皮膚包；少一款或有測試金鑰簽的就不打包，開發時設 `MEOWPUUT_DEV_PACKAGE=1` 做檔名帶 `-dev` 的包）、`lexicon/`（`mimo_base.bin`、`native-japanese.tsv`）、`Licenses/`（`export-windows-lexicon.py` 寫的聲明，含 `Meowpuut-MIT.txt` 和 `Meowpuut-Artwork.txt`，加上 LLVM、MinGW-w64 和 Rust 標準庫的授權）、`THIRD_PARTY.md`、安裝腳本、`installscript.vdf`（Steam 用，見下面），以及 `BUILD-INFO.md`（commit、編譯器版本、每個檔案的 SHA-256）。
 
 ### 在 Windows 上用 MSVC
 

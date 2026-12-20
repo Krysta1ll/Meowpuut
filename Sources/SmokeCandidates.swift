@@ -111,12 +111,13 @@ func runCandidateShots(directory: String) -> Int32 {
         shot("32-christmas-open", .pinyin, "sushi", keys: [0xff54], set: christmas, reset: glyph)
         shot("33-christmas-column", .pinyin, "nihao", set: { christmas(); preferences.candidateDirection = .column }, reset: { glyph(); preferences.candidateDirection = .row })
         shot("34-christmas-few", .pinyin, "ciwei", set: christmas, reset: glyph)
-        if SkinPack.named("soft_gel") != nil {
-            let pack = { preferences.candidateSkin = .pack("soft_gel") }
-            shot("51-pack", .pinyin, "sushi", set: pack, reset: glyph)
-            shot("52-pack-open", .pinyin, "sushi", keys: [0xff54], set: pack, reset: glyph)
-            shot("53-pack-column", .pinyin, "nihao", set: { pack(); preferences.candidateDirection = .column }, reset: { glyph(); preferences.candidateDirection = .row })
-            shot("54-pack-second", .pinyin, "ciwei", keys: [0xff53], set: pack, reset: glyph)
+        for id in SkinPack.ids().sorted() {
+            guard SkinPack.named(id) != nil else { if tone == .light { print("打不開皮膚包 \(id)") }; continue }
+            let pack = { preferences.candidateSkin = .pack(id) }
+            shot("51-\(id)", .pinyin, "sushi", set: pack, reset: glyph)
+            shot("52-\(id)-open", .pinyin, "sushi", keys: [0xff54], set: pack, reset: glyph)
+            shot("53-\(id)-column", .pinyin, "nihao", set: { pack(); preferences.candidateDirection = .column }, reset: { glyph(); preferences.candidateDirection = .row })
+            shot("54-\(id)-second", .pinyin, "ciwei", keys: [0xff53], set: pack, reset: glyph)
         }
         // 「回家」 looks the same in both tones; each picture is another stop of the flight.
         for (name, day, hour) in tone == .light ? [("41-home-28", 28, 12), ("42-home-29", 29, 12), ("43-home-30", 30, 12)] : [("44-home-31", 31, 12), ("45-home-eve", 31, 23), ("46-home-new-year", 32, 9)] {
@@ -129,7 +130,7 @@ func runCandidateShots(directory: String) -> Int32 {
     }
 
     print("每鍵在主執行緒的成本（引擎之外：規則、排版、畫字）：")
-    for skin in [CandidateSkin.glyph, .glass, .christmas, .home, .pack("soft_gel")] {
+    for skin in [CandidateSkin.glyph, .glass, .christmas, .home] + SkinPack.ids().sorted().filter({ SkinPack.named($0) != nil }).map(CandidateSkin.pack) {
         preferences.candidateSkin = skin
         let engine = Engine(mode: .pinyin), controller = CandidatePanelController(engine: engine)
         var typing: [Double] = [], moving: [Double] = [], opening: [Double] = []
@@ -157,6 +158,8 @@ func runGlyphSmoke(_ h: inout SmokeHarness) {
     let rules = ["signed-skins:0:36", "home-scene:37:37", "skin/soft_gel@1:38:4294967295", "noise"]
     h.check(Preferences.turnedOff(rules, build: 36) == ["signed-skins"] && Preferences.turnedOff(rules, build: 37) == ["home-scene"]
             && Preferences.turnedOff(rules, build: 38) == ["skin/soft_gel@1"], "緊急開關只在寫明的版次關掉")
+    let refused = SkinPack.ids(in: [Bundle.main.resourceURL!.appendingPathComponent("Skins")]).filter { SkinPack.named($0) == nil }
+    h.check(refused.isEmpty, "內建的皮膚包都打得開\(refused.isEmpty ? "" : "；打不開：" + refused.sorted().joined(separator: " "))")
     h.check(SkinPack.newest("soft_gel", off: ["signed-skins"]) == nil && SkinPack.newest("soft_gel", off: ["skin/soft_gel@1"]) == nil
             && (SkinPack.newest("soft_gel", off: []) != nil) == (SkinPack.newest("soft_gel", off: ["skin/soft_gel@9"]) != nil), "收回的皮膚包不用，別的版次照用")
     h.check(PixelType.bundled, "俐方體 11 在 App 裡")

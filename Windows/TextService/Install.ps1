@@ -168,7 +168,7 @@ function Invoke-MachineInstall {
     $archs = @(Get-WantedArchitectures)
     $native = if ((Get-WindowsArchitecture) -eq 'ARM64') { 'arm64' } else { 'x64' }
     if ($archs -notcontains $native) { throw "套件裡找不到 $native\$dllName。" }
-    foreach ($needed in 'Assets', 'lexicon') {
+    foreach ($needed in 'Assets', 'lexicon', 'Skins') {
         if (-not (Test-Path -LiteralPath (Join-Path $source $needed))) { throw "套件裡少了 $needed。" }
     }
     # Each build gets its own folder: programs that are running keep the DLL
@@ -190,7 +190,7 @@ function Invoke-MachineInstall {
         $partial = "$target.partial"
         if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial -Recurse -Force }
         New-Item -ItemType Directory -Force $partial | Out-Null
-        foreach ($item in ($archs + 'Assets', 'lexicon', 'Licenses', 'THIRD_PARTY.md', 'BUILD-INFO.md')) {
+        foreach ($item in ($archs + 'Assets', 'Skins', 'lexicon', 'Licenses', 'THIRD_PARTY.md', 'BUILD-INFO.md')) {
             $from = Join-Path $source $item
             if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination $partial -Recurse -Force }
         }

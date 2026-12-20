@@ -18,7 +18,7 @@ depot 的根目錄就是 `package-windows.sh` 輸出的 `.build/windows-package/
 | `x64\MeowpuutDesk.exe`（貓窩，只有 64 位元） | 有 | 無 |
 | `arm64\MeowpuutDesk.exe` | 無 | 有 |
 | `Install.ps1`、`installscript.vdf` | 有 | 有 |
-| `Assets\`（含貓窩的桌面姿勢和 `desk.json`）、`lexicon\`、`Licenses\`、`THIRD_PARTY.md`、`BUILD-INFO.md` | 有 | 有 |
+| `Assets\`（含貓窩的桌面姿勢和 `desk.json`）、`Skins\`（皮膚包，輸入法和陪伴 App 共用）、`lexicon\`、`Licenses\`、`THIRD_PARTY.md`、`BUILD-INFO.md` | 有 | 有 |
 
 `MeowpuutDesk.exe` 和 DLL 一起複製到 `Program Files\Meowpuut\<雜湊>\<架構>\`（雜湊也算進它），`-Steam` 只把那一份設成目前使用者的登入項目（`HKCU\...\Run\MeowpuutDesk`），不從 Steam 的系統管理員程序開啟它，所以貓窩從不由 Steam 啟動、也不會讓 Steam 顯示「遊戲中」。`Install.cmd` 和 `Uninstall.cmd` 是給 zip 用的，depot 不需要，不影響。`Install.ps1` 只複製自己這台 Windows 用得到的架構（x64 的 Windows 複製 x64 和 x86，Arm64 的 Windows 複製 arm64），所以兩個 depot 裝在同一個資料夾也不會互相干擾；也可以把三個資料夾放進同一個 depot。注意 Steam 的 depot 設定能不能依 Arm64 篩選要在 Steamworks 後台確認（未驗證）。
 

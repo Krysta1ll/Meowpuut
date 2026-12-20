@@ -126,7 +126,7 @@ impl AppState {
             glyph: glyph::Glyph::default(),
             photos: Box::leak(Box::new(photos::Photos::new(&data_path))),
             updates: updates::Updates::new(&data_path, platform == Platform::Windows),
-            packs: packs::Packs::new(&data_path),
+            packs: packs::Packs::new(&data_path, packs::bundled()),
             started_at: Instant::now(),
             focus_started_ms: Mutex::new(None),
             pad_guard: Mutex::new(pad::PadGuard::default()),

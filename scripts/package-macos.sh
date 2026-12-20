@@ -1,11 +1,14 @@
 #!/bin/bash
+# The installer of .build/Meowpuut.app. It fails without every signed skin package (scripts/skins.py); with
+# MEOWPUUT_DEV_PACKAGE=1 it makes one to try without them, named -dev.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="$PWD/.build/Meowpuut.app"
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
 BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")
 BUILD_ID=$(printf '26A%03d' "$BUILD")
-LABEL="${MEOWPUUT_RELEASE_LABEL:-Sill-$BUILD_ID}"
+LABEL="${MEOWPUUT_RELEASE_LABEL:-Sill-$BUILD_ID}${MEOWPUUT_DEV_PACKAGE:+-dev}"
+[ -n "${MEOWPUUT_DEV_PACKAGE:-}" ] || python3 scripts/skins.py check "$APP/Contents/Resources"
 ARCH=universal
 OUT="${MEOWPUUT_RELEASE_DIR:-$PWD/.build/releases}"
 STAGE="$(mktemp -d "$PWD/.build/package-stage.XXXXXX")"

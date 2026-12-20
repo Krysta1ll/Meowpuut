@@ -10,7 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use tauri::ipc::Response;
 
-/// The folder in the app's data folder; the input methods look there too.
+/// The folder in the app's data folder, for downloads, and in what is installed; the input methods look in both too.
 pub const FOLDER: &str = "Skins";
 pub const MAX_BYTES: u64 = 4 << 20;
 
@@ -27,7 +27,17 @@ pub fn open(bytes: &[u8]) -> Option<MPCandSkin> {
 }
 
 pub struct Packs {
+    /// Where downloads are kept.
     dir: PathBuf,
+    /// The ones that came with the app.
+    bundled: PathBuf,
+}
+
+/// `Skins/` in the app's resources: beside the program on Windows.
+pub fn bundled() -> PathBuf {
+    let program = std::env::current_exe().expect("a running program has a path");
+    let folder = program.parent().expect("a program is in a folder");
+    if cfg!(windows) { folder.join(FOLDER) } else { folder.join("../Resources").join(FOLDER) }
 }
 
 /// `<id>-<revision>-<first 16 of the SHA-256>.mpskinb`.
@@ -38,13 +48,13 @@ fn parts(file: &Path) -> Option<(String, u32)> {
 }
 
 impl Packs {
-    pub fn new(data_dir: &Path) -> Self {
-        Self { dir: data_dir.join(FOLDER) }
+    pub fn new(data_dir: &Path, bundled: PathBuf) -> Self {
+        Self { dir: data_dir.join(FOLDER), bundled }
     }
 
     /// Every package there is but for those `off`, the newest of each.
     fn newest(&self, off: &[String]) -> Vec<(String, u32, PathBuf)> {
-        let mut all: Vec<_> = std::fs::read_dir(&self.dir).into_iter().flatten().flatten().filter_map(|e| parts(&e.path()).map(|(id, rev)| (id, rev, e.path()))).collect();
+        let mut all: Vec<_> = [&self.dir, &self.bundled].into_iter().flat_map(std::fs::read_dir).flatten().flatten().filter_map(|e| parts(&e.path()).map(|(id, rev)| (id, rev, e.path()))).collect();
         all.retain(|(id, rev, _)| !off.iter().any(|f| f == updates::PACKS || *f == updates::taken_back(id, *rev)));
         all.sort_by(|a, b| (&a.0, b.1).cmp(&(&b.0, a.1)));
         all.dedup_by(|b, a| a.0 == b.0);
@@ -192,7 +202,7 @@ mod tests {
     #[test]
     fn the_highest_revision_of_each_skin() {
         let tmp = tempfile::tempdir().unwrap();
-        let packs = Packs::new(tmp.path());
+        let packs = Packs::new(tmp.path(), tmp.path().join("app"));
         std::fs::create_dir_all(&packs.dir).unwrap();
         for name in ["soft_gel-2-00.mpskinb", "soft_gel-10-00.mpskinb", "line-1-00.mpskinb", "line-x-00.mpskinb", "Line-3-00.mpskinb", "line-4.mpskinb", "line-5-00.zip"] {
             std::fs::write(packs.dir.join(name), b"x").unwrap();
@@ -202,16 +212,21 @@ mod tests {
         let off = |features: &[&str]| packs.newest(&features.iter().map(|f| f.to_string()).collect::<Vec<_>>()).into_iter().map(|(id, rev, _)| (id, rev)).collect::<Vec<_>>();
         assert_eq!(off(&["skin/soft_gel@10", "skin/line@2"]), [("line".to_owned(), 1), ("soft_gel".to_owned(), 2)], "only that revision");
         assert_eq!(off(&["signed-skins"]), []);
+        std::fs::create_dir_all(&packs.bundled).unwrap();
+        for name in ["soft_gel-9-00.mpskinb", "line-2-00.mpskinb", "riso-1-00.mpskinb"] {
+            std::fs::write(packs.bundled.join(name), b"x").unwrap();
+        }
+        assert_eq!(off(&[]), [("line".to_owned(), 2), ("riso".to_owned(), 1), ("soft_gel".to_owned(), 10)], "the newer of the download and the app's own");
         // None of them is a package.
         assert!(packs.views(&[]).is_empty());
-        assert!(!packs.keep("line", 9, &"0".repeat(64), b"x").unwrap() && packs.revision("line") == Some(1));
+        assert!(!packs.keep("line", 9, &"0".repeat(64), b"x").unwrap() && packs.revision("line") == Some(2));
     }
 
     #[cfg(feature = "test-skins")]
     #[test]
     fn a_download_takes_the_place_of_the_older_one() {
         let tmp = tempfile::tempdir().unwrap();
-        let packs = Packs::new(tmp.path());
+        let packs = Packs::new(tmp.path(), tmp.path().join("app"));
         let bytes = include_bytes!("../../../Engine/crates/meowpuut-ffi/tests/skin/soft_gel.mpskinb");
         std::fs::create_dir_all(&packs.dir).unwrap();
         std::fs::write(packs.dir.join("soft_gel-0-00.mpskinb"), b"x").unwrap();

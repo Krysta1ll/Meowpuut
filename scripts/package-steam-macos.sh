@@ -9,6 +9,8 @@
 # Usage:
 #   bash scripts/package-steam-macos.sh [--host-only] [--skip-ime] [--skip-desk]
 #
+# It fails without every signed skin package (scripts/skins.py); MEOWPUUT_DEV_PACKAGE=1 makes one to try without them.
+#
 # Then sign, notarize and staple with:
 #   MEOWPUUT_SIGN_ID="..." MEOWPUUT_NOTARY_PROFILE="..." bash scripts/notarize-macos.sh --steam
 set -euo pipefail
@@ -63,8 +65,10 @@ ditto --noextattr --norsrc "$BUILT_APP" "$DEST_APP"
 mkdir -p "$DEST_APP/Contents/Resources"
 ditto --noextattr --norsrc "$IME_APP" "$DEST_APP/Contents/Resources/Meowpuut.app"
 ditto --noextattr --norsrc "$DESK_APP" "$DEST_APP/Contents/Resources/Meowpuut Desk.app"
+python3 scripts/skins.py copy "$DEST_APP/Contents/Resources"
 
 # Sanity checks required before SteamPipe upload:
+[ -n "${MEOWPUUT_DEV_PACKAGE:-}" ] || python3 scripts/skins.py check "$DEST_APP/Contents/Resources" "$DEST_APP/Contents/Resources/Meowpuut.app/Contents/Resources"
 [ -f "$DEST_APP/Contents/MacOS/libsteam_api.dylib" ] || { echo "error: 缺少 libsteam_api.dylib" >&2; exit 1; }
 if find "$STAGE" -name "steam_appid.txt" | grep -q .; then
   echo "error: steam_appid.txt 不得包含在 Steam depot 中" >&2

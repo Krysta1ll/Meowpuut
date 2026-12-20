@@ -54,6 +54,7 @@ if [ "$WANT_STEAM" = 1 ]; then
   done
   [ -f "$STEAM_DYLIB" ] || { echo "error: 缺少 $STEAM_DYLIB" >&2; exit 1; }
   [ -f "$STEAM_ENT" ] || { echo "error: 缺少 $STEAM_ENT" >&2; exit 1; }
+  python3 scripts/skins.py check "$STEAM_APP/Contents/Resources" "$STEAM_IME/Contents/Resources"
   [ "$CHECK_ONLY" = 0 ] || { echo "Steam 參數與目錄檢查通過。"; exit 0; }
   export DEVELOPER_DIR="${MEOWPUUT_XCODE_DIR:-/Applications/Xcode.app/Contents/Developer}"
   echo "== [Steam] 由內而外簽署三套 bundle 與 libsteam_api.dylib（同一 Team ID + Hardened Runtime）"
@@ -79,6 +80,7 @@ if [ "$WANT_STEAM" = 1 ]; then
 fi
 APP="$PWD/.build/Meowpuut.app"
 [ -d "$APP" ] || { echo "error: $APP 不存在，請先執行 bash scripts/build.sh" >&2; exit 1; }
+python3 scripts/skins.py check "$APP/Contents/Resources"
 [ "$CHECK_ONLY" = 0 ] || { echo "參數檢查通過。"; exit 0; }
 export DEVELOPER_DIR="${MEOWPUUT_XCODE_DIR:-/Applications/Xcode.app/Contents/Developer}"
 

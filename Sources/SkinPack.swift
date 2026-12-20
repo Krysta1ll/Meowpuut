@@ -39,12 +39,22 @@ final class SkinPack: Equatable {
     /// The settings changed: a package may have come, or a newer one.
     static func forget() { worn = nil }
 
+    private static func files(in folders: [URL]) -> [URL] {
+        let all = folders.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+        return all.filter { $0.pathExtension == "mpskinb" }
+    }
+
+    /// Every skin there is a file for, whether or not Core takes it.
+    static func ids(in folders: [URL] = folders) -> Set<String> {
+        Set(files(in: folders).map { String($0.lastPathComponent.prefix { $0 != "-" }) })
+    }
+
     /// `<id>-<revision>-<hash>.mpskinb`, the highest revision that was not taken back.
     static func newest(_ id: String, off: Set<String>) -> URL? {
-        off.contains("signed-skins") ? nil : folders.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+        off.contains("signed-skins") ? nil : files(in: folders)
             .compactMap { url -> (URL, Int)? in
                 let parts = url.deletingPathExtension().lastPathComponent.split(separator: "-")
-                guard url.pathExtension == "mpskinb", parts.count == 3, parts[0] == id, let revision = Int(parts[1]),
+                guard parts.count == 3, parts[0] == id, let revision = Int(parts[1]),
                       !off.contains("skin/\(id)@\(revision)") else { return nil }
                 return (url, revision)
             }

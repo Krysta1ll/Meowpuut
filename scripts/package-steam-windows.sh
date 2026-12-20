@@ -42,6 +42,8 @@ fi
 for d in "$X64_DEPOT" "$ARM64_DEPOT"; do
   [ -d "$d" ] || { echo "error: 找不到 $d，請先執行 MINGW_BIN=... bash scripts/package-windows.sh" >&2; exit 1; }
 done
+# The same folder serves the input method and the companion app beside it.
+python3 scripts/skins.py check "$X64_DEPOT" "$ARM64_DEPOT"
 [ -f "$COMP_DIR/meowpuut-companion.exe" ] || {
   echo "error: 找不到 $COMP_DIR/meowpuut-companion.exe（請在 Windows 建置 Companion --features steam 或設定 MEOWPUUT_WIN_COMPANION_DIR）" >&2
   exit 1

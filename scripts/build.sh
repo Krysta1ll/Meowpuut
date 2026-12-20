@@ -41,6 +41,7 @@ cp -R Resources/*.lproj "$APP/Contents/Resources/"
 # 米米莫 and 莫莫 (scripts/render_cats.py); NSImage pairs name.png with name@2x.png.
 cp Resources/Cats/*.png Resources/Christmas/*.png "$APP/Contents/Resources/"
 cp Modules/*.json "$APP/Contents/Resources/Modules/"
+python3 scripts/skins.py copy "$APP/Contents/Resources"
 # Typing sounds (docs/SOUNDS.md): the same WAV files as iOS and Android.
 for set in assets/key-sounds/*/; do
   mkdir -p "$APP/Contents/Resources/key-sounds/$(basename "$set")"

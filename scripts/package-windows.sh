@@ -20,6 +20,9 @@
 # Needs llvm-mingw (all three DLLs; Homebrew's GCC cannot build x86) and a generated lexicon folder with
 # mimo_base.bin and native-japanese.tsv
 # (MEOWPUUT_LEXICON_DIR, default Engine/.build/lexicon). The packages are not signed.
+#
+# It fails without every signed skin package (scripts/skins.py); with MEOWPUUT_DEV_PACKAGE=1 it makes packages to try
+# without them, named -dev.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -29,7 +32,9 @@ TOOLCHAIN=$(cd "$MINGW_BIN/.." && pwd)
 LEX="${MEOWPUUT_LEXICON_DIR:-Engine/.build/lexicon}"
 OUT=.build/windows-package
 rm -rf "$OUT"
-mkdir -p "$OUT"
+mkdir -p "$OUT/skins"
+python3 scripts/skins.py copy "$OUT/skins"
+[ -n "${MEOWPUUT_DEV_PACKAGE:-}" ] || python3 scripts/skins.py check "$OUT/skins"
 
 if [ -z "${MEOWPUUT_LEXICON_DIR:-}" ] && [ ! -f "$LEX/mimo_base.bin" ]; then
   bash Engine/scripts/build-lexicon.sh
@@ -54,7 +59,7 @@ for ARCH in x64 arm64; do
     DLL_ARCHS+=(x86)
   fi
   MINGW_BIN="$MINGW_BIN" bash scripts/build-windows-desk.sh "${ARCH}" "$OUT/build/desk-${ARCH}"
-  NAME="Meowpuut-Porch-${BUILD_ID}-${ARCH}"
+  NAME="Meowpuut-Porch-${BUILD_ID}-${ARCH}${MEOWPUUT_DEV_PACKAGE:+-dev}"
   STAGE="$OUT/$NAME"
   mkdir -p "$STAGE/lexicon"
   for dll_arch in "${DLL_ARCHS[@]}"; do
@@ -64,6 +69,7 @@ for ARCH in x64 arm64; do
   cp "$OUT/build/desk-${ARCH}/MeowpuutDesk.exe" "$STAGE/${ARCH}/"
   cp -R Windows/UI/Assets "$STAGE/Assets"
   cp "$OUT/build/desk-${ARCH}/Assets/"*.png "$STAGE/Assets/"
+  cp -R "$OUT/skins/Skins" "$STAGE/Skins"
   for table in mimo_base.bin native-japanese.tsv; do cp "$OUT/export/$table" "$STAGE/lexicon/"; done
   cp -R "$OUT/export/Licenses" "$STAGE/Licenses"
   # The 字景 candidate window's pixel fonts (Assets\fonts\pixel_a.ttf, pixel_b.otf, loaded privately by the DLL, never
