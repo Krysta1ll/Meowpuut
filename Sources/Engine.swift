@@ -112,10 +112,9 @@ final class Preferences: ObservableObject {
     @Published var glassStrength: GlassStrength = .balanced { didSet { save(glassStrength.rawValue, "glassStrength") } }
     @Published var candidatePalette: CandidatePalette = .rose { didSet { save(candidatePalette.rawValue, "candidatePalette") } }
     @Published var glassShape: GlassShape = .capsule { didSet { save(glassShape.rawValue, "glassShape") } }
-    // The festival wardrobe (docs/FESTIVALS.md): the master switch and the themes switched off.
+    // Festivals (docs/FESTIVALS.md): whether a festival's skin goes on by itself, and the ones taken off (FestivalDay.id).
     @Published var festivalOutfits: Bool = true { didSet { save(festivalOutfits, "festivalOutfits") } }
     @Published var festivalsSkipped: [String] = [] { didSet { save(festivalsSkipped, "festivalsSkipped") } }
-    var festivalWardrobe: FestivalWardrobe { FestivalWardrobe(on: festivalOutfits, skipped: Set(festivalsSkipped)) }
     /// Typing sounds: off by default, as the Mac's own keyboard already makes a sound.
     @Published var keySound: KeySound = .off { didSet { save(keySound.rawValue, "keySound") } }
     @Published var keySoundVolume: Int = 100 { didSet { save(keySoundVolume, "keySoundVolume") } }

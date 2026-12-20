@@ -45,7 +45,6 @@ validates them and writes the "desk" section of cats.json (size, anchor, bounds,
 contacts), copies them to Resources/Cats (@1x/@2x) and Windows/UI/Assets (3x) and writes
 Resources/Cats/desk.json and Windows/UI/Assets/desk.json. They are not in the generated CatSpriteData files.
 
-Festival art has its own importer, scripts/import_festivals.py.
 """
 import argparse
 import hashlib

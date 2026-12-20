@@ -224,13 +224,25 @@ private func checkAppearance(_ h: inout SmokeHarness) {
 }
 
 private func checkFestivals(_ h: inout SmokeHarness) {
-    // The wardrobe ships in the app; the logic itself is in iOS/tests/FestivalsTests.swift.
-    let bundled = Bundle.main.url(forResource: "Festivals", withExtension: nil)?.appendingPathComponent("festivals.json")
-    let loaded = bundled.flatMap { try? Data(contentsOf: $0) }.map { Festivals.decode($0) }
-    h.check(loaded?.themes.count == 24, "內建節日衣櫥有 24 套")
-    h.check(Festivals.theme(onDay: "2026-12-25", in: loaded ?? .empty, wardrobe: FestivalWardrobe())?.id == "christmas" &&
-            Festivals.theme(onDay: "2026-12-25", in: loaded ?? .empty, wardrobe: FestivalWardrobe(on: false)) == nil, "節日衣櫥照日期換裝，關閉後不換")
-    h.check(Festivals.decode(Data(#"{"version":1,"outfits":[]}"#.utf8)).isEmpty && Festivals.decode(Data("oops".utf8)).isEmpty, "看不懂的節日清單當作沒有")
+    let preferences = Preferences.shared, zone = TimeZone(identifier: "Asia/Taipei")!
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    func on(_ y: Int, _ m: Int, _ d: Int) -> String? { FestivalDay.on(calendar.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!, in: zone)?.id }
+    h.check(on(2026, 12, 9) == nil && on(2026, 12, 10) == "christmas-2026" && on(2026, 12, 27) == "christmas-2026"
+            && on(2026, 12, 28) == "home-2027" && on(2027, 1, 1) == "home-2027" && on(2027, 1, 2) == nil, "聖誕到 12/27，12/28 到 1/1 是回家")
+    let day = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 12))!
+    let (was, skipped) = (preferences.festivalOutfits, preferences.festivalsSkipped)
+    preferences.festivalsSkipped = []
+    preferences.festivalOutfits = true
+    let worn = preferences.wornSkin(on: day)
+    preferences.festivalsSkipped = ["christmas-2026"]
+    let notThisTime = preferences.wornSkin(on: day)
+    preferences.festivalsSkipped = ["christmas-2025"]
+    let nextYear = preferences.wornSkin(on: day)
+    preferences.festivalOutfits = false
+    h.check(worn == .christmas && notThisTime == preferences.candidateSkin && nextYear == .christmas
+            && preferences.wornSkin(on: day) == preferences.candidateSkin, "節日自動換裝，「這次不換」只管那一年，關掉就不換")
+    (preferences.festivalOutfits, preferences.festivalsSkipped) = (was, skipped)
 }
 
 /// The glass of a closed row this wide, as the cats see it.

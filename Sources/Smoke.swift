@@ -104,6 +104,8 @@ func runIndependentSmoke() -> Never {
     }
     h.check(invalid == nil && queried == [2, 1], "座標無效時保留先前錨點")
     Preferences.shared.simplified = false
+    // The checks are the same on a festival day.
+    Preferences.shared.festivalOutfits = false
     Preferences.shared.rememberChoices = false
     // The mixed-typing checks below are for 中日混打 on; the switch has its own checks (runMixSwitchSmoke).
     Preferences.shared.mixJapanese = true

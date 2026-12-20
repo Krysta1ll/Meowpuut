@@ -87,6 +87,10 @@ func applyAppearance(_ command: String, to preferences: Preferences = .shared) -
     case "festival":
         guard value == "on" || value == "off" else { return false }
         preferences.festivalOutfits = value == "on"
+    case "festival-now":
+        guard value == "on" || value == "off", let festival = FestivalDay.on(Date()) else { return false }
+        preferences.festivalsSkipped.removeAll { $0 == festival.id }
+        if value == "off" { preferences.festivalsSkipped.append(festival.id) }
     default:
         return false
     }
@@ -472,13 +476,9 @@ struct Studio: View {
                 }.disabled(!preferences.catGlassSkin)
             }
             Divider()
-            appearanceRow(t("節日裝扮", "节日装扮")) {
-                Toggle(t("節日裝扮", "节日装扮"), isOn: $preferences.festivalOutfits)
+            appearanceRow(t("節日自動換裝", "节日自动换装")) {
+                Toggle(t("節日自動換裝", "节日自动换装"), isOn: $preferences.festivalOutfits)
                     .toggleStyle(.switch).tint(accent)
-            }
-            if let theme = Festivals.theme(wardrobe: preferences.festivalWardrobe) {
-                Text(t("現在是「\(theme.names.hant)」的裝扮。", "现在是“\(theme.names.hans)”的装扮。"))
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }

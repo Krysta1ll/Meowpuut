@@ -68,9 +68,7 @@ struct CatSprite: Equatable {
 }
 
 enum CatArt {
-    /// The sprite a cat is drawn with in a pose. Every client asks here, so
-    /// this is where another picture can be substituted (a festival's cat:
-    /// return its own name, size and anchor, and the stage seats it by them).
+    /// The sprite a cat is drawn with in a pose.
     static func sprite(_ cat: KeyboardCat, _ pose: CatPose) -> CatSprite {
         CatSprite.all["\(cat.rawValue)_\(pose.asset)"]!
     }
@@ -284,7 +282,7 @@ struct CatArrangement: Equatable, Identifiable {
     /// fit it: a cat would be smaller than `smallest`, would not find a level
     /// stretch of edge, would cover the candidates or would leave the stage.
     /// A sprite with a cut sits behind the edge with its paws over it; a
-    /// whole cat (empty cut, such as a festival's sitting cat) stands on the
+    /// whole cat (empty cut) stands on the
     /// edge with its anchor at its feet.
     func place(on stage: CatStage, sprite: (KeyboardCat, CatPose) -> CatSprite = CatArt.sprite,
                smallest: CGFloat = Self.smallest) -> [CatPlacement]? {

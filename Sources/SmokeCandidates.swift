@@ -73,6 +73,7 @@ func runCandidateShots(directory: String) -> Int32 {
     let out = URL(fileURLWithPath: directory), preferences = Preferences.shared
     try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     preferences.mixJapanese = true
+    preferences.festivalOutfits = false
     preferences.candidateSkin = .glyph
     for tone in [CandidateTone.light, .dark] {
         preferences.candidateTone = tone
@@ -105,11 +106,23 @@ func runCandidateShots(directory: String) -> Int32 {
         shot("22-glass-open", .pinyin, "sushi", keys: [0xff54], set: glass, reset: glyph)
         shot("23-glass-long", .pinyin, "womenyiqiquhaibian", set: glass, reset: glyph)
         shot("24-glass-cloud", .pinyin, "nihao", set: { glass(); preferences.glassShape = .cloud }, reset: { glyph(); preferences.glassShape = .capsule })
+        let christmas = { preferences.candidateSkin = .christmas }
+        shot("31-christmas", .pinyin, "sushi", set: christmas, reset: glyph)
+        shot("32-christmas-open", .pinyin, "sushi", keys: [0xff54], set: christmas, reset: glyph)
+        shot("33-christmas-column", .pinyin, "nihao", set: { christmas(); preferences.candidateDirection = .column }, reset: { glyph(); preferences.candidateDirection = .row })
+        shot("34-christmas-few", .pinyin, "ciwei", set: christmas, reset: glyph)
+        // 「回家」 looks the same in both tones; each picture is another stop of the flight.
+        for (name, day, hour) in tone == .light ? [("41-home-28", 28, 12), ("42-home-29", 29, 12), ("43-home-30", 30, 12)] : [("44-home-31", 31, 12), ("45-home-eve", 31, 23), ("46-home-new-year", 32, 9)] {
+            shot(name, .pinyin, "sushi", keys: day == 30 ? [0xff54] : [], set: {
+                preferences.candidateSkin = .home
+                FlightClock.fixed = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour))
+            }, reset: { glyph(); FlightClock.fixed = nil })
+        }
         shot("25-glass-no-cats", .pinyin, "nihao", set: { glass(); preferences.catGlassSkin = false }, reset: { glyph(); preferences.catGlassSkin = true })
     }
 
     print("每鍵在主執行緒的成本（引擎之外：規則、排版、畫字）：")
-    for skin in [CandidateSkin.glyph, .glass] {
+    for skin in [CandidateSkin.glyph, .glass, .christmas, .home] {
         preferences.candidateSkin = skin
         let engine = Engine(mode: .pinyin), controller = CandidatePanelController(engine: engine)
         var typing: [Double] = [], moving: [Double] = [], opening: [Double] = []

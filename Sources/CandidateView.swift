@@ -1,9 +1,10 @@
 import AppKit
 import SwiftUI
 
-// What the macOS candidate window draws, from the layout the shared rules made (CandidateList.swift). Two grounds: 字景,
-// paper in an ink frame with a small picture of where the journey is at its right end; and the glass, with 米米莫 and 莫莫
-// on its edge (CatGlass.swift). The words are drawn first; the picture is a bitmap of its own that follows them.
+// What the macOS candidate window draws, from the layout the shared rules made (CandidateList.swift). Three grounds: 字景,
+// paper in an ink frame with a small picture of where the journey is at its right end (「回家」 is its night, with the New Year
+// flight there); 聖誕, a plain card with snow on its edge and the cats in their winter things; and the glass, with 米米莫 and
+// 莫莫 on its edge (CatGlass.swift). The words are drawn first; the picture is a bitmap of its own that follows them.
 
 /// How the window looks now: the skin worn, the settings and the system's accessibility choices.
 struct CandidateStyle: Equatable {
@@ -16,48 +17,79 @@ struct CandidateStyle: Equatable {
     var still: Bool
     var type: CandidateType
     var palette: CandidatePalette
-    /// A festival's own capsule colour on the glass.
-    var festival: Color?
 
-    static func current(_ preferences: Preferences = .shared) -> CandidateStyle {
-        let workspace = NSWorkspace.shared
-        let dark: Bool = switch preferences.candidateTone {
+    static func current(_ preferences: Preferences = .shared, on day: Date = Date()) -> CandidateStyle {
+        let workspace = NSWorkspace.shared, skin = preferences.wornSkin(on: day)
+        let toned: Bool = switch preferences.candidateTone {
         case .light: false
         case .dark: true
         case .system: NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         }
-        let glyph = preferences.candidateSkin == .glyph, pixel = glyph && preferences.candidateFace == .pixel
+        // 「回家」 is always by night.
+        let dark = skin == .home || toned
+        let glyph = skin.glyph, pixel = glyph && preferences.candidateFace == .pixel
         let contrast = workspace.accessibilityDisplayShouldIncreaseContrast
-        return CandidateStyle(skin: preferences.candidateSkin, dark: dark, contrast: contrast,
+        return CandidateStyle(skin: skin, dark: dark, contrast: contrast,
                               opaque: contrast || workspace.accessibilityDisplayShouldReduceTransparency,
                               still: workspace.accessibilityDisplayShouldReduceMotion,
                               type: CandidateType(pixelSmall: glyph, pixelText: pixel, size: preferences.candidateTextSize.font),
-                              palette: preferences.candidatePalette,
-                              festival: glyph ? nil : Festivals.theme(wardrobe: preferences.festivalWardrobe)?.pill(dark: dark))
+                              palette: preferences.candidatePalette)
     }
 
-    var glyph: Bool { skin == .glyph }
+    var glyph: Bool { skin.glyph }
+    /// 聖誕 in winter blue, the phone's own colours.
+    private var winter: Bool { skin == .christmas }
     private func ink(_ light: UInt32, _ dark: UInt32) -> CGColor {
         let hex = self.dark ? dark : light
         return CGColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
     private var look: CandidateLook { CandidateLook(dark: dark, opaque: opaque, contrast: contrast, still: still) }
-    var paper: CGColor { ink(0xFFFCF4, 0x1B1917) }
-    var text: CGColor { glyph ? ink(0x1E1C1A, 0xF0EBDD) : NSColor(look.text).cgColor }
-    var mute: CGColor { glyph ? ink(0x605C54, 0xACA797) : NSColor(look.secondary).cgColor }
-    var rule: CGColor { glyph ? ink(0xB5AFA2, 0x57534B) : NSColor(look.secondary.opacity(0.4)).cgColor }
-    var hover: CGColor { glyph ? ink(0xE6E0D0, 0x33302B) : NSColor(palette.color(dark: dark).opacity(dark ? 0.18 : 0.12)).cgColor }
+    var paper: CGColor { winter ? ink(0xF8FAFC, 0x1D2836) : ink(0xFFFCF4, 0x1B1917) }
+    var text: CGColor { glyph ? ink(0x1E1C1A, 0xF0EBDD) : winter ? ink(0x22324A, 0xE7EDF4) : NSColor(look.text).cgColor }
+    /// The line round the paper.
+    var frame: CGColor { winter && !contrast ? ink(0xD3DCE5, 0x3A4656) : text }
+    var mute: CGColor { contrast && winter ? text : glyph ? ink(0x605C54, 0xACA797) : winter ? ink(0x5A6B80, 0x93A3B8) : NSColor(look.secondary).cgColor }
+    var rule: CGColor { glyph ? ink(0xB5AFA2, 0x57534B) : winter ? ink(0xC3CFDB, 0x4A586A) : NSColor(look.secondary.opacity(0.4)).cgColor }
+    var hover: CGColor { glyph ? ink(0xE6E0D0, 0x33302B) : winter ? ink(0xDFE8F1, 0x2C3C50) : NSColor(palette.color(dark: dark).opacity(dark ? 0.18 : 0.12)).cgColor }
     /// The line under the chosen tab.
-    var accent: CGColor { glyph ? ink(0xC4402A, 0xE2573A) : NSColor(palette.color(dark: dark)).cgColor }
+    var accent: CGColor { glyph ? ink(0xC4402A, 0xE2573A) : winter ? ink(0x3E5872, 0xC08A4A) : NSColor(palette.color(dark: dark)).cgColor }
     /// On the selected candidate.
-    var on: CGColor { glyph ? ink(0xFFFAF0, 0x151413) : CGColor(gray: 1, alpha: 1) }
+    var on: CGColor { glyph ? ink(0xFFFAF0, 0x151413) : winter ? ink(0xFFFFFF, 0x1B1209) : CGColor(gray: 1, alpha: 1) }
     /// The selected candidate's fill, top and bottom.
     var mark: [CGColor] {
-        if glyph { return [accent, accent] }
-        let pill: (top: Color, bottom: Color) = if contrast { (palette.contrastPill, palette.contrastPill) } else if let festival { (festival.opacity(0.86), festival) } else { palette.pill(dark: dark) }
+        if skin != .glass { return [accent, accent] }
+        let pill: (top: Color, bottom: Color) = if contrast { (palette.contrastPill, palette.contrastPill) } else { palette.pill(dark: dark) }
         return [NSColor(pill.top).cgColor, NSColor(pill.bottom).cgColor]
     }
-    var border: CGFloat { contrast ? 2 : 1 }
+    var border: CGFloat { contrast ? 2 : winter ? 0.5 : 1 }
+
+    /// The window's own outline, and one of a candidate.
+    func outline(_ rect: CGRect) -> CGPath { glyph ? CandidateMarks.stepped(rect) : CGPath(roundedRect: rect, cornerWidth: 13, cornerHeight: 13, transform: nil) }
+    func pill(_ rect: CGRect) -> CGPath {
+        if glyph { return CandidateMarks.stepped(rect) }
+        let round = winter ? 8 : rect.height / 2
+        return CGPath(roundedRect: rect, cornerWidth: round, cornerHeight: round, transform: nil)
+    }
+}
+
+/// 聖誕's pictures, cut from the phone's own (Resources/Christmas).
+enum ChristmasArt {
+    /// Width the two cats take at the right end.
+    static let seats: CGFloat = 65
+    static let cat: CGFloat = 39
+    /// The snow: how far it stands over the card's edge and beside it, and its own height.
+    static let over: CGFloat = 8, beside: CGFloat = 1, snow: CGFloat = 17
+
+    /// Read once for each kind of screen: they are asked for at every key.
+    private static var read: [String: CGImage] = [:]
+
+    static func image(_ name: String, scale: CGFloat) -> CGImage? {
+        let key = "\(name)@\(scale)"
+        if let one = read[key] { return one }
+        var box = CGRect(x: 0, y: 0, width: 1000 * scale, height: 1000 * scale)
+        read[key] = Bundle.main.image(forResource: NSImage.Name("christmas_" + name))?.cgImage(forProposedRect: &box, context: nil, hints: nil)
+        return read[key]
+    }
 }
 
 /// The marks drawn by hand, in a y-down space.
@@ -171,6 +203,9 @@ final class CandidateView: NSView {
     private let root = CALayer(), contact = CAShapeLayer(), cast = CAShapeLayer(), rim = CAShapeLayer(), paper = CAShapeLayer()
     private let body = CALayer(), bodyMask = CAShapeLayer(), list = CALayer(), bar = CALayer(), words = CALayer()
     private let hoverShape = CAShapeLayer(), mark = CAGradientLayer(), markMask = CAShapeLayer(), picture = CALayer()
+    /// 聖誕: 米米莫, 莫莫 and the snow.
+    private let cats = [CALayer(), CALayer()], snow = CALayer()
+    private var voyage: VoyagePicture?
     private let surface = FlippedView()
     private var backdrop: BackdropHost?
     private var hovered: Int?
@@ -198,10 +233,14 @@ final class CandidateView: NSView {
         addSubview(surface)
         surface.layer?.addSublayer(root)
         for layer in [contact, cast, rim, paper, body] { root.addSublayer(layer) }
-        for layer in [list, bar, picture] { body.addSublayer(layer) }
+        for layer in [list, bar, picture] + cats { body.addSublayer(layer) }
+        root.addSublayer(snow)
         for layer in [hoverShape, mark, words] { list.addSublayer(layer) }
         mark.mask = markMask
         picture.magnificationFilter = .nearest
+        for layer in [picture, snow] + cats { layer.isHidden = true }
+        snow.contentsCenter = CGRect(x: 0.46, y: 0, width: 0.08, height: 1)
+        (cats[0].shadowColor, cats[0].shadowRadius, cats[0].shadowOffset) = (CGColor(srgbRed: 1, green: 237.0 / 255, blue: 214.0 / 255, alpha: 1), 1.6, .zero)
         contact.shadowOffset = CGSize(width: 0, height: 1); contact.shadowRadius = 0.5; contact.shadowOpacity = 0.18
         cast.shadowOffset = CGSize(width: 0, height: 5); cast.shadowRadius = 6
     }
@@ -210,7 +249,7 @@ final class CandidateView: NSView {
 
     // MARK: Update
 
-    /// Draws a layout. `glass`: what the glass needs beside the layout, nil under 字景.
+    /// Draws a layout. `glass`: what the glass needs beside the layout, nil on paper.
     func update(_ next: CandidateLayout, style nextStyle: CandidateStyle, glass: GlassBackdrop?, scale: CGFloat, above: Bool) {
         let was = layout, wasStyle = style, wasGround = ground
         layout = next; style = nextStyle; backing = scale
@@ -221,7 +260,7 @@ final class CandidateView: NSView {
             origin = CGPoint(x: ground.minX, y: margin.top + glass.contentTop)
             fittingLayoutSize = CGSize(width: glass.size.width + margin.left + margin.right, height: glass.size.height + margin.top + margin.bottom)
         } else {
-            margin = NSEdgeInsets(top: 8, left: 16, bottom: 20, right: 16)
+            margin = NSEdgeInsets(top: nextStyle.skin == .christmas ? ChristmasArt.over + 2 : 8, left: 16, bottom: 20, right: 16)
             ground = CGRect(x: margin.left, y: margin.top, width: next.size.width, height: next.size.height)
             origin = ground.origin
             fittingLayoutSize = CGSize(width: ground.width + margin.left + margin.right, height: ground.height + margin.top + margin.bottom)
@@ -238,6 +277,7 @@ final class CandidateView: NSView {
         drawMark(nextStyle)
         drawHover(nextStyle)
         placePicture(nextStyle)
+        placeChristmas(nextStyle)
         if !nextStyle.still { move(from: was, ground: wasGround, above: above, style: nextStyle) }
         CATransaction.commit()
         elements = []
@@ -260,16 +300,16 @@ final class CandidateView: NSView {
     }
 
     private func drawGround(_ style: CandidateStyle) {
-        let on = style.glyph
+        let on = style.skin != .glass
         for layer in [contact, cast, rim, paper] { layer.isHidden = !on }
         body.mask = on ? bodyMask : nil
         guard on else { return }
-        let outline = CandidateMarks.stepped(ground), inner = ground.insetBy(dx: style.border, dy: style.border)
-        for layer in [contact, cast] { layer.path = outline; layer.shadowPath = outline; layer.fillColor = style.text; layer.shadowColor = .black }
+        let outline = style.outline(ground), inner = ground.insetBy(dx: style.border, dy: style.border)
+        for layer in [contact, cast] { layer.path = outline; layer.shadowPath = outline; layer.fillColor = style.frame; layer.shadowColor = .black }
         cast.shadowOpacity = style.dark ? 0.5 : 0.16
-        rim.path = outline; rim.fillColor = style.text
-        paper.path = CandidateMarks.stepped(inner); paper.fillColor = style.paper
-        bodyMask.path = CandidateMarks.stepped(inner.offsetBy(dx: -origin.x, dy: -origin.y))
+        rim.path = outline; rim.fillColor = style.frame
+        paper.path = style.outline(inner); paper.fillColor = style.paper
+        bodyMask.path = style.outline(inner.offsetBy(dx: -origin.x, dy: -origin.y))
     }
 
     private func drawWords(_ style: CandidateStyle) {
@@ -319,10 +359,6 @@ final class CandidateView: NSView {
         }
     }
 
-    private func shape(_ rect: CGRect, _ style: CandidateStyle) -> CGPath {
-        style.glyph ? CandidateMarks.stepped(rect) : CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2, transform: nil)
-    }
-
     private func drawMark(_ style: CandidateStyle) {
         guard let rect = layout.mark else { mark.isHidden = true; return }
         mark.isHidden = false
@@ -330,13 +366,13 @@ final class CandidateView: NSView {
         mark.startPoint = CGPoint(x: 0.5, y: rect.minY / layout.size.height)
         mark.endPoint = CGPoint(x: 0.5, y: rect.maxY / layout.size.height)
         markMask.frame = mark.bounds
-        markMask.path = shape(rect, style)
+        markMask.path = style.pill(rect)
     }
 
     private func drawHover(_ style: CandidateStyle) {
         guard let hovered, let cell = layout.cells.first(where: { $0.item == hovered }), !cell.selected else { hoverShape.path = nil; return }
         hoverShape.fillColor = style.hover
-        hoverShape.path = style.glyph ? CGPath(rect: cell.frame, transform: nil) : shape(cell.frame, style)
+        hoverShape.path = style.glyph ? CGPath(rect: cell.frame, transform: nil) : style.pill(cell.frame)
     }
 
     // MARK: Transitions
@@ -353,7 +389,7 @@ final class CandidateView: NSView {
         case .none: break
         case .open:
             // The glass samples what is behind it, which a mask over it would stop: there only the words come in.
-            guard style.glyph else { animate(list, "opacity", from: 0.2, to: 1, 0.12); return }
+            guard style.skin != .glass else { animate(list, "opacity", from: 0.2, to: 1, 0.12); return }
             let full = root.bounds, hidden = ground.height - wasGround.height
             let mask = CALayer()
             mask.backgroundColor = .black
@@ -371,18 +407,19 @@ final class CandidateView: NSView {
             animate(list, "opacity", from: 0.4, to: 1, 0.09)
             animate(list, "transform.translation.y", from: layout.change == .scrollDown ? 14 : -14, to: 0, 0.09)
         case .select:
-            if let from = was.mark, let to = layout.mark { animate(markMask, "path", from: shape(from, style), to: shape(to, style), 0.08) }
+            if let from = was.mark, let to = layout.mark { animate(markMask, "path", from: style.pill(from), to: style.pill(to), 0.08) }
         }
     }
 
     // MARK: The picture
 
     /// The window opened: where the journey is now.
-    func arrive(characters: Int64) { place = mp_cand_place(characters) }
+    func arrive(characters: Int64) { place = mp_cand_place(characters); voyage?.open() }
 
     /// A key was handled. Only that there was one shows, never which.
     func react(_ next: Act) {
         typedAt = CACurrentMediaTime()
+        voyage?.react(next)
         guard next != .rest else { return }
         act = next; actAt = typedAt
     }
@@ -412,6 +449,14 @@ final class CandidateView: NSView {
         guard !picture.isHidden, let style, let box = layout.picture else { return }
         let w = Int(picture.frame.width), h = Int(picture.frame.height)
         guard w > 0, h > 0 else { return }
+        if style.skin == .home {
+            if voyage?.width != w || voyage?.height != h { voyage = VoyagePicture(width: w, height: h) }
+            voyage?.draw(FlightClock.now(still: style.still)) { [weak self] image in
+                guard let self, self.style?.skin == .home else { return }
+                self.show(image)
+            }
+            return
+        }
         let now = CACurrentMediaTime(), clock = Calendar.current.dateComponents([.hour, .minute], from: Date())
         if now - actAt > (act == .step ? 0.45 : 0.7) { act = .rest }
         var scene = MPCandPicture(place: place, dark: style.dark ? 1 : 0, hour: Float(clock.hour ?? 10) + Float(clock.minute ?? 0) / 60,
@@ -421,12 +466,35 @@ final class CandidateView: NSView {
         let line = UInt32(0xFF000000) | (style.dark ? 0x57534B : 0xB5AFA2)
         if box.minY == 0 { for y in 0..<h { pixels[y * w] = line } } else { for x in 0..<w { pixels[x] = line } }
         guard let provider = CGDataProvider(dataInfo: nil, data: pixels, size: w * h * 4, releaseData: { _, data, _ in UnsafeMutableRawPointer(mutating: data).deallocate() }) else { pixels.deallocate(); return }
+        show(CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                     bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+                     provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+    }
+
+    private func show(_ image: CGImage?) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        picture.contents = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                   bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-                                   provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        picture.contents = image
         CATransaction.commit()
+    }
+
+    private func placeChristmas(_ style: CandidateStyle) {
+        let on = style.skin == .christmas && !style.contrast
+        snow.isHidden = !on
+        if on {
+            (snow.contentsScale, snow.contents) = (backing, ChristmasArt.image("snow", scale: backing))
+            snow.frame = CGRect(x: ground.minX - ChristmasArt.beside, y: ground.minY - ChristmasArt.over, width: ground.width + 2 * ChristmasArt.beside, height: ChristmasArt.snow)
+        }
+        let seats = style.skin == .christmas ? layout.picture : nil
+        for (layer, (name, x)) in zip(cats, [("mimimo", -5.0), ("momo", 23.0)]) {
+            layer.isHidden = seats == nil
+            guard let seats else { continue }
+            layer.contents = ChristmasArt.image(name, scale: backing)
+            // Beside a row they sit on its lower edge; beside the panel, by the tabs; below a column, in the middle.
+            let beside = seats.minY == 0, left = beside ? seats.minX : seats.midX - ChristmasArt.seats / 2
+            layer.frame = CGRect(x: left + x, y: beside && !layout.open ? seats.height - 34 : seats.minY + 6, width: ChristmasArt.cat, height: ChristmasArt.cat)
+        }
+        cats[0].shadowOpacity = style.dark ? 0.42 : 0
     }
 
     /// The window went away: nothing runs until it is back.

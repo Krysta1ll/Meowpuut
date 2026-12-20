@@ -15,14 +15,10 @@ enum DesktopCatArt {
         return image
     }
 
-    /// Pictures that stand in for the bundle's, by sprite name (as
-    /// CatArt.pictures on iOS).
-    static var pictures: [String: NSImage] = [:]
-
     /// The picture for a sprite. With `CatArt.sprite` this is where a cat's
     /// look comes from.
     static func picture(_ sprite: CatSprite) -> Image {
-        (pictures[sprite.name] ?? image(sprite.name)).map { Image(nsImage: $0) } ?? Image(systemName: "cat")
+        image(sprite.name).map { Image(nsImage: $0) } ?? Image(systemName: "cat")
     }
 }
 
@@ -63,7 +59,7 @@ struct CandidateLook: Equatable {
     }
 }
 
-/// The glass, the festival's ornaments and the cats, sized for one layout of the window.
+/// The glass and the cats, sized for one layout of the window.
 struct GlassBackdrop: View, Equatable {
     @ObservedObject private var preferences = Preferences.shared
     /// Which cats 喵撲貓窩 has out on the desk (Sources/DeskPulse.swift): in 乙 Mimimo is not drawn here then.
@@ -109,8 +105,6 @@ struct GlassBackdrop: View, Equatable {
         self.breathing = breathing
     }
 
-    private var festival: FestivalTheme? { Festivals.theme(wardrobe: preferences.festivalWardrobe) }
-
     var body: some View {
         ZStack(alignment: .topLeading) {
             Group {
@@ -123,10 +117,6 @@ struct GlassBackdrop: View, Equatable {
             .frame(width: ground.width, height: ground.height)
             .offset(y: ground.minY)
             if cats {
-                if let ends = festival?.ends, !panel {
-                    FestivalEndsView(placed: FestivalEndsLayout.place(ends, glass: stage.glass, shape: stage.shape, width: size.width,
-                                                                      left: stage.row.minX, right: stage.arrow.maxX))
-                }
                 CatFigures(places: places, size: stage.size, glass: stage.glass, shape: stage.shape, dark: look.dark, shadows: !look.opaque,
                            breathing: breathing, picture: DesktopCatArt.picture)
             }
@@ -165,16 +155,6 @@ struct GlassBackdrop: View, Equatable {
     /// The day's arrangement is chosen among those that fit a bar of ordinary width, so it stays the same while the bar
     /// grows with the candidates; on a bar too short for it, the first arrangement that fits is shown.
     private var arranged: [CatPlacement] {
-        // On a festival day the dressed pair sits at the two ends, as on iOS.
-        if let theme = festival, let places = CatArrangement.named("ends")?.place(on: stage, sprite: { cat, pose in
-            theme.catSprite(cat) ?? CatArt.sprite(cat, pose)
-        }) {
-            for sprite in [theme.mimimo, theme.momo] where DesktopCatArt.pictures[sprite.image] == nil {
-                guard let picture = FestivalImages.image(sprite.image) else { continue }
-                DesktopCatArt.pictures[sprite.image] = NSImage(cgImage: picture, size: sprite.size)
-            }
-            return places
-        }
         var usual = stage
         usual.size.width = 360; usual.glass.size.width = 360; usual.row.size.width = 290; usual.arrow.origin.x = 310
         let today = CatSchedule.arrangement(setting: preferences.catPlacement, day: day, on: usual)?.arrangement

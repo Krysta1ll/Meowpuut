@@ -33,10 +33,12 @@ enum CandidateFace: String, CaseIterable {
     func name(_ t: InterfaceText) -> String { self == .clear ? "清楚" : t("像素", "像素") }
 }
 
-/// Which candidate window is worn (docs/SETTINGS.md `candidateSkin`): anything but "glass" is 字景.
-enum CandidateSkin: String {
-    case glass, glyph
+/// Which candidate window is worn (docs/SETTINGS.md `candidateSkin`); anything not known is 字景.
+enum CandidateSkin: String, CaseIterable {
+    case glyph, glass, christmas, home
     static func stored(_ value: String?) -> CandidateSkin { value.flatMap(CandidateSkin.init(rawValue:)) ?? .glyph }
+    /// Drawn as 字景 is: 「回家」 is its night, with the flight for a picture.
+    var glyph: Bool { self == .glyph || self == .home }
 }
 
 enum CandidateWindowSize: String, CaseIterable, Identifiable {
@@ -63,7 +65,7 @@ enum Desk {
     /// The first candidate starts this far inside the glass; what is after the arrow.
     static let lead: CGFloat = 9
     static let trail: CGFloat = 12
-    /// With the cats the right end keeps room for a festival's ornament.
+    /// With the cats the arrow stays clear of 莫莫's paws.
     static let catsTrail: CGFloat = 30
     /// Above and below the words of the open panel.
     static let panelInset: CGFloat = 5
@@ -199,6 +201,8 @@ final class CandidatePanelController {
     private var spoken = ""
     private var spokenOpen = false
     private var catDay = CatSchedule.day()
+    /// When the window came up: at midnight the skin stays until the next time.
+    private var day = Date()
     /// The app typed in has a full-screen window in front; measured when the window opens (`FullScreenProbe`).
     private var fullScreen = false
     /// A candidate was clicked.
@@ -242,6 +246,9 @@ final class CandidatePanelController {
         if style.glyph {
             o.picture = preferences.candidatePicture && !fullScreen && !style.contrast ? 84 : 0
             (o.height, o.pad, o.paw, o.lead, o.trail) = (Float(text.row), 8, 13, 5, fullScreen ? 5 : 2)
+        } else if style.skin == .christmas {
+            o.picture = preferences.catGlassSkin && !fullScreen && !style.contrast ? Float(ChristmasArt.seats) : 0
+            (o.height, o.pad, o.paw, o.lead, o.trail) = (Float(text.row), 8, 13, 5, 5)
         } else {
             let size = preferences.candidateWindowSize
             o.height = Float(size.pill(text) + 8)
@@ -261,14 +268,15 @@ final class CandidatePanelController {
         if !panel.isVisible {
             fullScreen = FullScreenProbe.frontIsFullScreen()
             catDay = CatSchedule.day()
+            day = Date()
             view.arrive(characters: Int64(clamping: PetLedger.shared.totalCharacters))
         }
-        let style = CandidateStyle.current()
+        let style = CandidateStyle.current(on: day)
         list.configure(options(style, width: bounds.width), type: style.type)
         list.sync(chosen: chosen)
         guard !list.isEmpty else { return nil }
         let layout = list.layout()
-        let glass = style.glyph ? nil : GlassBackdrop(layout: layout, style: style, cats: Preferences.shared.catGlassSkin && !fullScreen,
+        let glass = style.skin != .glass ? nil : GlassBackdrop(layout: layout, style: style, cats: Preferences.shared.catGlassSkin && !fullScreen,
                                                       day: catDay, breathing: visible && !style.still)
         // A new line starts over; on the same line the window stays on its side.
         if let line = placedLine, !candidateSameLine(line, caret) { below = nil }
@@ -346,7 +354,8 @@ enum CandidateMenu {
 
     struct Choice { var name: String; var command: String; var on: Bool }
 
-    static func groups(_ t: InterfaceText = .system, _ p: Preferences = .shared) -> [(title: String, choices: [Choice])] {
+    static func groups(_ t: InterfaceText = .system, _ p: Preferences = .shared, on day: Date = Date()) -> [(title: String, choices: [Choice])] {
+        let skin = p.wornSkin(on: day)
         func all<V: RawRepresentable & Equatable>(_ key: String, _ values: [V], _ now: V, _ name: (V) -> String) -> [Choice] {
             values.map { Choice(name: name($0), command: "\(key):\($0.rawValue)", on: $0 == now) }
         }
@@ -354,9 +363,11 @@ enum CandidateMenu {
             (t("數量", "数量"), Preferences.candidateCounts.map { Choice(name: String($0), command: "count:\($0)", on: $0 == p.candidateCount) }),
             ("方向", all("direction", CandidateDirection.allCases, p.candidateDirection) { $0.name(t) }),
             ("大小", all("text-size", CandidateTextSize.allCases, p.candidateTextSize) { $0.name(t) }),
-            ("明暗", all("tone", CandidateTone.allCases, p.candidateTone) { $0.name(t) }),
         ]
-        if p.candidateSkin == .glyph { return groups + [(t("字體", "字体"), all("face", CandidateFace.allCases, p.candidateFace) { $0.name(t) })] }
+        // 「回家」 is always by night.
+        if skin != .home { groups.append(("明暗", all("tone", CandidateTone.allCases, p.candidateTone) { $0.name(t) })) }
+        if skin == .christmas { return groups }
+        if skin.glyph { return groups + [(t("字體", "字体"), all("face", CandidateFace.allCases, p.candidateFace) { $0.name(t) })] }
         groups += [
             (t("留白", "留白"), all("window-size", CandidateWindowSize.allCases, p.candidateWindowSize) { $0.name(t) }),
             (t("造型", "造型"), all("shape", GlassShape.allCases, p.glassShape) { $0.name(t) }),
@@ -368,10 +379,14 @@ enum CandidateMenu {
         return groups
     }
 
-    static func switches(_ t: InterfaceText = .system, _ p: Preferences = .shared) -> [Choice] {
+    static func switches(_ t: InterfaceText = .system, _ p: Preferences = .shared, on day: Date = Date()) -> [Choice] {
         func toggle(_ name: String, _ key: String, _ on: Bool) -> Choice { Choice(name: name, command: key + (on ? ":off" : ":on"), on: on) }
-        if p.candidateSkin == .glyph { return [toggle(t("右端的風景", "右端的风景"), "picture", p.candidatePicture)] }
-        return [toggle(t("米米莫與莫莫", "米米莫与莫莫"), "cats", p.catGlassSkin), toggle(t("節日裝扮", "节日装扮"), "festival", p.festivalOutfits)]
+        var out = [p.wornSkin(on: day).glyph ? toggle(t("右端的風景", "右端的风景"), "picture", p.candidatePicture)
+                                             : toggle(t("米米莫與莫莫", "米米莫与莫莫"), "cats", p.catGlassSkin)]
+        if p.festivalOutfits, let festival = FestivalDay.on(day) {
+            out.insert(toggle(t("穿「\(festival.name(t))」", "穿“\(festival.name(t))”"), "festival-now", !p.festivalsSkipped.contains(festival.id)), at: 0)
+        }
+        return out + [toggle(t("節日自動換裝", "节日自动换装"), "festival", p.festivalOutfits)]
     }
 
     static func build(_ done: @escaping () -> Void) -> NSMenu {
