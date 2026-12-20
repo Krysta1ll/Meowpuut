@@ -3,8 +3,8 @@
 // each other, ⌘1–6 goes to one, ⌘K finds anything. Long pages (the book, the scroll, the photos, …) are main.ts's.
 
 import "./app.css";
-import { api, type AchievementCatalogItem, type Change, type FestivalDay, type PhotosView, type Settings, type SkinKey } from "../api";
-import { dayOf, daysInMonth, todayIndex, ymd } from "../dates";
+import { api, type AchievementCatalogItem, type Change, type FestivalKey, type PhotosView, type Settings, type SkinKey } from "../api";
+import { dayOf, daysInMonth, ymd } from "../dates";
 import { esc, fmt, monthName, t, tt } from "../i18n";
 import type { LoungeView } from "../lounge_types";
 import { nav } from "../nav";
@@ -15,6 +15,7 @@ import { PALETTES, PALETTE_KEYS, SHAPES, isDark, paletteName } from "../skins";
 import { reloadLedger, store, today } from "../store";
 import { candidates, land, modeHint, typed, type Look, type Mode, type Sample } from "./cand";
 import { garment } from "./dressing.js";
+import { flight } from "./flight";
 import { ROOMS as DRAWN, Rooms } from "./rooms.js";
 
 interface Box {
@@ -97,17 +98,44 @@ function control(k: Key, name = tt(settingOf(k).name)): string {
 
 // ---- the skins in the closet -------------------------------------------------------------------------------------------
 
-/** `zi` is 字景; `glass:<palette>` the glass in one colour family (Windows draws it in one only). */
+/** `zi` is 字景; `glass:<palette>` the glass in one colour family (Windows draws it in one only); else a festival's. */
 type SkinId = string;
 const GLASS = "glass:";
 const skinIds = (): SkinId[] => [...(now().palette === null ? [`${GLASS}rose`] : PALETTE_KEYS.map((k) => GLASS + k)), "zi"];
-const wornId = (): SkinId => (store.companion.skin === "glyph" ? "zi" : GLASS + (now().palette ?? "rose"));
+/** What the person chose; a festival's skin goes over it for its days. */
+const ownId = (): SkinId => {
+  const { skin } = store.companion;
+  return skin === "glyph" ? "zi" : skin === "daily" ? GLASS + (now().palette ?? "rose") : skin;
+};
+const skipped = (): boolean => now().festivalsSkipped.includes(store.festival?.id ?? "");
+const wornId = (): SkinId => (store.festival && now().festivalOutfits && !skipped() ? store.festival.skin : ownId());
 const paletteOf = (id: SkinId): string => id.slice(GLASS.length);
-const nameOf = (id: SkinId): string => (id === "zi" ? t("字景", "字景") : now().palette === null ? t("日常玻璃", "日常玻璃") : paletteName(paletteOf(id)));
+
+/** The skins made for a festival: the first year of each, the day it was first put on, and its first and last day each year. */
+interface Feast {
+  name: [string, string];
+  mark: [string, string];
+  year: number;
+  since: number;
+  from: [number, number];
+  until: [number, number];
+}
+const FEASTS: Record<FestivalKey, Feast> = {
+  christmas: { name: ["聖誕", "圣诞"], mark: ["聖誕", "圣诞"], year: 2026, since: dayOf(2026, 12, 10), from: [12, 10], until: [12, 27] },
+  home: { name: ["回家", "回家"], mark: ["跨年", "跨年"], year: 2027, since: dayOf(2026, 12, 28), from: [12, 28], until: [1, 1] },
+};
+const feastOf = (id: SkinId): Feast | undefined => (FEASTS as Record<string, Feast | undefined>)[id];
+/** The ones that have had their first day, the newest first. */
+const feastIds = (): FestivalKey[] => (Object.keys(FEASTS) as FestivalKey[]).filter((k) => today() >= FEASTS[k].since || k === store.festival?.skin).reverse();
+/** The mark of a festival's skin: a small red pennant with the festival's name, on every picture of it and beside its name. */
+const flag = (id: SkinId): string => (feastOf(id) ? `<b class="flag">${tt(feastOf(id)!.mark)}</b>` : "");
+const onDay = ([m, d]: [number, number]): string => t(`${m} 月 ${d} 日`, `${m} 月 ${d} 日`);
+
+const nameOf = (id: SkinId): string => (feastOf(id) ? tt(feastOf(id)!.name) : id === "zi" ? t("字景", "字景") : now().palette === null ? t("日常玻璃", "日常玻璃") : paletteName(paletteOf(id)));
 const lookOf = (id: SkinId): Look => {
   const s = now();
   return {
-    skin: id === "zi" ? "glyph" : "glass", palette: id === "zi" ? "rose" : paletteOf(id), shape: s.glassShape ?? "capsule", count: s.candidateCount, column: s.candidateDirection === "column",
+    skin: id === "zi" ? "glyph" : feastOf(id) ? (id as FestivalKey) : "glass", palette: id.startsWith(GLASS) ? paletteOf(id) : "rose", shape: s.glassShape ?? "capsule", count: s.candidateCount, column: s.candidateDirection === "column",
     size: s.candidateTextSize, pixel: s.candidateFace === "pixel", picture: s.candidatePicture, place: store.road?.here ?? 0,
   };
 };
@@ -139,10 +167,14 @@ export class House {
   private last = performance.now();
   private T = 3;
   private text = "";
+  private day = today();
   private look: SkinId = wornId();
   private hover: SkinId | null = null;
   private mirrored: SkinId | null = null;
-  private before: { skin: SkinKey; palette: string | null } | null = null;
+  private before: { skin: SkinKey; palette: string | null; skipped: string[] } | null = null;
+  /** The sky outside the window during 「回家」, and the minute it is of. */
+  private sky: HTMLCanvasElement | null = null;
+  private skyAt = 0;
   private sayTimer = 0;
   private panel: string | null = null;
   /** What opened the panel: the focus goes back there. */
@@ -153,7 +185,6 @@ export class House {
   private photos: PhotosView = { photos: [], haveManifest: false };
   private medals: AchievementCatalogItem[] = [];
   private lounge: LoungeView | null = null;
-  private festivals: FestivalDay[] = [];
   private stopPhotos = (): void => {};
 
   constructor(host: HTMLElement) {
@@ -177,6 +208,7 @@ export class House {
       this.pos = to;
       this.refresh();
       this.arrive();
+      this.arrived();
       void this.load();
     } else if (to !== this.at) this.go(to);
   }
@@ -197,14 +229,12 @@ export class House {
   }
 
   private async load(): Promise<void> {
-    const first = today();
-    const [medals, lounge, festivals] = await Promise.all([
+    const [medals, lounge] = await Promise.all([
       api.achievementsCatalog().catch(() => []),
       api.loungeView().catch(() => null),
-      api.bookFestivals(first, first + 120).catch(() => []),
       reloadLedger(),
     ]);
-    Object.assign(this, { medals, lounge, festivals });
+    Object.assign(this, { medals, lounge });
     if (this.shown) this.fillAll();
     await this.loadPhotos();
   }
@@ -248,8 +278,20 @@ export class House {
     const road = store.road;
     return {
       typing: n - this.moment.typed < 1400, happy: n - this.moment.happy < 1000, gone: n - this.moment.gone < 700, away: (n - this.last) / 1000 > ASLEEP_S, pets: true,
-      met: road ? road.visits.filter((v) => v > 0).length : 0, at: road ? road.order.indexOf(road.here) : 0, peek: this.peek, pat: n - this.moment.pat < 1600 ? this.pat : null, busy: false,
+      met: road ? road.visits.filter((v) => v > 0).length : 0, at: road ? road.order.indexOf(road.here) : 0, peek: this.peek, pat: n - this.moment.pat < 1600 ? this.pat : null, busy: false, outside: this.outside(),
     };
+  }
+
+  private outside(): HTMLCanvasElement | null {
+    if (wornId() !== "home") return (this.sky = null);
+    const minute = Math.floor(Date.now() / 60_000);
+    if (!this.sky || this.skyAt !== minute) {
+      const { x0, x1, y0, y1 } = this.art.plan.home.win;
+      this.skyAt = minute;
+      const next = flight(x1 - x0, y1 - y0, { scale: 2, painted: () => (this.sky = next) });
+      this.sky ??= next;
+    }
+    return this.sky;
   }
 
   private place(): void {
@@ -323,9 +365,27 @@ export class House {
     (opener || (this.at === HOME && this.q(".field")) || this.root).focus({ preventScroll: true });
   }
 
+  /** Midnight passed with the window open: a festival may have begun or ended. */
+  private async newDay(): Promise<void> {
+    this.day = today();
+    store.festival = await api.festivalNow();
+    this.look = wornId();
+    if (this.shown) this.fillAll();
+    this.arrived();
+  }
+
+  /** The first time the rooms are opened with a festival's skin on, its panel says until when, and how to go back. */
+  private arrived(): void {
+    const f = store.festival;
+    if (!f || wornId() !== f.skin || ownId() === f.skin || localStorage.getItem("festival") === f.id) return;
+    localStorage.setItem("festival", f.id);
+    this.open("fest");
+  }
+
   /** Someone is here: the cats wake and the picture moves. */
   private wake(): void {
     this.last = performance.now();
+    if (this.day !== today()) void this.newDay();
     if (this.beating || !this.shown) return;
     this.beating = true;
     let drawn = performance.now();
@@ -395,7 +455,7 @@ export class House {
   private home(): HTMLElement[] {
     const { scr: S, cab: B, rug } = this.art.plan.home;
     const s = store.summary;
-    const screen = this.box(S, `<div class="sbar"><i></i><i></i><span>${nameOf(wornId())}</span><button data-to="${CLOSET}">${t("換裝", "换装")} ›</button></div>`, "scr");
+    const screen = this.box(S, `<div class="sbar"><i></i><i></i><span>${nameOf(wornId())}</span>${this.term(wornId())}<button data-to="${CLOSET}">${t("換裝", "换装")} ›</button></div>`, "scr");
     const field = document.createElement("textarea");
     field.className = "field";
     field.value = this.text;
@@ -409,7 +469,7 @@ export class House {
     });
     field.addEventListener("compositionend", () => (this.moment.happy = performance.now()));
     screen.append(field);
-    const drawers = [control("mix"), control("pets", t("桌面上的小貓", "桌面上的小猫")), has("festival") ? control("festival") : control("hint"), rw(t("全部設定", "全部设置"), more, `data-to="${SETTINGS}"`)];
+    const drawers = [control("mix"), control("pets", t("桌面上的小貓", "桌面上的小猫")), control("festival"), rw(t("全部設定", "全部设置"), more, `data-to="${SETTINGS}"`)];
     const typedToday = s.dailyDay === today() ? s.dailyCharacters : 0;
     return [
       screen,
@@ -488,11 +548,43 @@ export class House {
     const trunk = this.spot({ x: P.right.x0 + 56, y: P.trunk.y0 + 24, w: P.right.x1 - P.right.x0 - 112, h: 40 }, t("節日", "节日"), { panel: "fest" }, "label");
     trunk.innerHTML = px(t("節日", "节日"));
     out.push(trunk);
+    feastIds().slice(0, 2).forEach((id, i) => {
+      const card = this.spot({ x: P.right.x0 + 14 + i * 94, y: P.trunk.y0 - 54, w: 88, h: 60 }, nameOf(id), { skin: id }, `fcard${cls(id)}`);
+      card.append(this.swatch(id, 88, 58));
+      card.insertAdjacentHTML("beforeend", flag(id));
+      out.push(card);
+    });
     const T = P.table;
     const half = (T.x1 - T.x0) / 2;
     const drawer = (i: number, html: string) => this.box({ x: T.x0 + (i ? half + 6 : 10), y: T.y + 20, w: half - 16, h: 34 }, html, "drawers");
-    out.push(drawer(0, has("festival") ? control("festival") : control("hint")), drawer(1, rw(t("候選窗", "候选窗"), more, 'data-panel="look"')), this.mirror());
+    out.push(drawer(0, control("festival")), drawer(1, rw(t("候選窗", "候选窗"), more, 'data-panel="look"')), this.mirror());
     return out;
+  }
+
+  /** A small picture of a festival's skin. */
+  private swatch(id: SkinId, w: number, h: number): HTMLElement {
+    if (id === "home") return flight(w, h);
+    const n = document.createElement("span");
+    n.className = "swatch";
+    n.style.cssText = `width:${w}px;height:${h}px`;
+    const c = candidates({ ...lookOf(id), column: false, picture: true, size: "standard", count: 5 }, isDark() ? "dark" : "light", "sushi");
+    c.style.cssText += `;position:absolute;right:${w > 120 ? 16 : 5}px;top:${(h - 40) / 2 + 4}px`;
+    n.append(c);
+    return n;
+  }
+
+  /** The festival whose skin is on, and its last day. */
+  private term(id: SkinId): string {
+    const f = store.festival;
+    return flag(id) + (f?.skin === id && ownId() !== id ? `<span class="mute">${t("到", "到")} ${onDay(f.until)}</span>` : "");
+  }
+
+  /** What can be done with a skin: put it on; or, with a festival's over it, keep that on or go back. */
+  private acts(id: SkinId): string {
+    if (id !== wornId()) return `<button class="bt main" data-wear="${id}">${t("換上", "换上")}</button>`;
+    if (id !== store.festival?.skin) return `<span class="mute">${t("使用中", "使用中")}</span>`;
+    const kept = ownId() === id;
+    return `${kept ? `<span class="mute">${t("過後繼續穿", "过后继续穿")}</span>` : `<button class="bt main" data-keep>${t("留著穿", "留着穿")}</button>`}<button class="bt" data-back>${t("換回", "换回")}${nameOf(kept ? "zi" : ownId())}</button>`;
   }
 
   /** The mirror: the skin under the mouse, or the chosen one, by day and by night. */
@@ -504,10 +596,10 @@ export class House {
     this.mirrored = id;
     for (const mode of ["light", "dark"] as const) n.append(this.tryOn(id, mode, w, (h - bar) / 2));
     const worn = id === wornId();
-    const state = worn ? t("使用中", "使用中") : id === "zi" ? "" : t("玻璃", "玻璃");
+    const state = worn ? t("使用中", "使用中") : id.startsWith(GLASS) ? t("玻璃", "玻璃") : "";
     n.insertAdjacentHTML(
       "beforeend",
-      `<div class="gbar" style="height:${bar}px"><b>${nameOf(id)}</b><span class="mute">${state}</span><span class="act"><button class="bt" data-panel="detail:${id}">${t("細節", "细节")}</button>${worn ? "" : `<button class="bt main" data-wear="${id}">${t("換上", "换上")}</button>`}</span></div>`,
+      `<div class="gbar" style="height:${bar}px"><b>${nameOf(id)}</b>${this.term(id)}<span class="mute">${state}</span><span class="act"><button class="bt" data-panel="detail:${id}">${t("細節", "细节")}</button>${worn ? "" : `<button class="bt main" data-wear="${id}">${t("換上", "换上")}</button>`}</span></div>`,
     );
     return n;
   }
@@ -518,7 +610,7 @@ export class House {
     n.style.cssText = `position:relative;overflow:hidden;width:${w}px;height:${h}px;background:${paper};color:${ink};font-size:15px`;
     const c = candidates({ ...lookOf(id), column: false }, mode, "sushi", { fit: w - 28 });
     const top = Math.round((h - parseFloat(c.style.height)) / 2) + 12;
-    n.innerHTML = `<span class="typed" style="left:18px;top:${top - (id === "zi" ? 30 : 12)}px">${typed("sushi", valueOf("way") === "zhuyin")}</span>`;
+    n.innerHTML = `<span class="typed" style="left:18px;top:${top - (id.startsWith(GLASS) ? 12 : 30 + (id === "christmas" ? 6 : 0))}px">${typed("sushi", valueOf("way") === "zhuyin")}</span>`;
     c.style.position = "absolute";
     c.style.left = "14px";
     c.style.top = `${top}px`;
@@ -534,12 +626,36 @@ export class House {
   }
 
   private async wear(id: SkinId): Promise<void> {
-    this.before = { skin: store.companion.skin, palette: now().palette };
-    await this.dressIn(id === "zi" ? "glyph" : "daily", id === "zi" ? null : paletteOf(id));
+    const f = store.festival;
+    // On its own days a festival's skin only has to be let back on; another one chosen then stands instead of it.
+    if (f?.skin === id && now().festivalOutfits) await this.change(store.companion.skin, now().palette, false);
+    else if (id.startsWith(GLASS)) await this.change("daily", paletteOf(id), true);
+    else await this.change(id === "zi" ? "glyph" : (id as FestivalKey), null, id !== f?.skin);
     this.say(t(`換上${nameOf(id)}了`, `换上${nameOf(id)}了`), true);
   }
 
-  private async dressIn(skin: SkinKey, palette: string | null): Promise<void> {
+  /** The festival's skin stays on after its days, or comes off today. */
+  private async keep(): Promise<void> {
+    await this.change(store.festival!.skin, null, false);
+    this.say(t("過後也留著穿", "过后也留着穿"), true);
+  }
+
+  private async back(): Promise<void> {
+    const kept = store.companion.skin === store.festival!.skin;
+    await this.change(kept ? "glyph" : store.companion.skin, null, true);
+    this.say(t(`換回${nameOf(wornId())}了`, `换回${nameOf(wornId())}了`), true);
+  }
+
+  /** Puts a skin on in a way that can be taken back. `skip`: today's festival is not worn this time. */
+  private async change(skin: SkinKey, palette: string | null, skip: boolean): Promise<void> {
+    const { festivalsSkipped: list } = now();
+    this.before = { skin: store.companion.skin, palette: now().palette, skipped: list };
+    const id = store.festival?.id;
+    await this.dressIn(skin, palette, id ? [...list.filter((v) => v !== id), ...(skip ? [id] : [])] : list);
+  }
+
+  private async dressIn(skin: SkinKey, palette: string | null, skipped: string[]): Promise<void> {
+    if (skipped.join() !== now().festivalsSkipped.join()) await api.writeSetting({ key: "festivalsSkipped", value: skipped });
     if (palette && now().palette !== null && now().palette !== palette) await api.writeSetting({ key: "palette", value: palette });
     store.companion = await api.updateCompanion({ skin });
     store.settings = await api.settings();
@@ -556,7 +672,7 @@ export class House {
     if (!b) return;
     this.before = null;
     this.q(".say")?.remove();
-    await this.dressIn(b.skin, b.palette);
+    await this.dressIn(b.skin, b.palette, b.skipped);
   }
 
   /** One line at the foot of the window: what just happened, and the way back when there is one. */
@@ -660,13 +776,12 @@ export class House {
 
   private settings(): HTMLElement[] {
     const s = now();
-    const date = (f: FestivalDay) => px(`${ymd(f.day).m}/${ymd(f.day).d}`);
-    const next = this.nextFestival();
+    const f = store.festival;
     const walls: [string, string, string][] = [
       ["look", t("候選窗", "候选窗"), `<div class="live" data-live></div><div class="segs">${control("count")}${control("way2")}${control("size")}</div>`],
       ["input", t("輸入", "输入"), control("way", t("方式", "方式")) + control("script") + control("mix")],
       ["about", t("關於", "关于"), pr(t("版本", "版本"), px(esc(store.info.version))) + rw(t("第一次的介紹", "第一次的介绍"), more, 'data-page="setup"')],
-      ["fest", t("節日", "节日"), (next ? pr(esc(tt(next.name)), date(next)) : pr(t("近期", "近期"), t("沒有", "没有"))) + control("festival", t("自動換裝", "自动换装"))],
+      ["fest", t("節日", "节日"), pr(f ? nameOf(f.skin) : t("現在", "现在"), f ? `${t("到", "到")} ${onDay(f.until)}` : t("沒有", "没有")) + control("festival", t("自動換裝", "自动换装"))],
       ["cats", t("小貓", "小猫"), control("pets") + control("walk")],
       ["privacy", t("隱私", "隐私"), pr(t("打過的字", "打过的字"), t("不記錄", "不记录")) + pr(t("時間花在哪裡", "时间花在哪里"), s.activityStats ? (s.activityPaused ? t("暫停", "暂停") : t("記錄中", "记录中")) : t("關", "关"))],
       ["sync", t("同步", "同步"), pr("Steam", store.steam?.connected ? t("已連上", "已连上") : t("沒有連上", "没有连上")) + pr(t("手機", "手机"), store.mobileSync?.hasMirror ? t("已合併", "已合并") : t("沒有", "没有"))],
@@ -677,10 +792,6 @@ export class House {
       const head = k === "find" ? `<div class="ph0">${px(title)}</div>` : `<button class="ph0" ${k === "sync" ? 'data-page="privacy?at=mobile-sync"' : `data-panel="${k}"`}>${px(title)}${more}</button>`;
       return this.box({ x: q.x + 8, y: q.y + 8, w: q.w - 16, h: q.h - 16 }, `${head}<div class="pb">${body}</div>`, `panel p-${k}`);
     });
-  }
-
-  private nextFestival(): FestivalDay | undefined {
-    return this.festivals.find((f) => f.day >= todayIndex() && f.main);
   }
 
   /** The candidate window at work, as set now or with the choice under the mouse. */
@@ -748,6 +859,7 @@ export class House {
       const day = today();
       this.sayDay(ymd(day).y === y && ymd(day).m === m ? day : dayOf(y, m, 1));
     } else n.innerHTML = this.inPanel(kind);
+    for (const s of n.querySelectorAll<HTMLElement>("[data-swatch]")) s.replaceWith(this.swatch(s.dataset.swatch!, Number(s.dataset.w), Number(s.dataset.h)));
     n.insertAdjacentHTML("afterbegin", `<button class="x" data-shut aria-label="${t("關閉", "关闭")}">${px("×", 24)}</button>`);
     const live = n.querySelector<HTMLElement>("[data-live]");
     if (live) this.live(live);
@@ -781,13 +893,14 @@ export class House {
   private inDetail(id: SkinId): HTMLElement[] {
     const left = document.createElement("div");
     left.className = "stage2";
+    // 「回家」 is always by night, whatever page it is over.
     for (const mode of ["light", "dark"] as const) {
       const [paper, ink] = PAGE[mode];
       const half = document.createElement("div");
       half.style.cssText = `background:${paper};color:${ink}`;
       half.innerHTML = `<span class="typed">${typed("sushi", valueOf("way") === "zhuyin")}</span>`;
       let y = 46;
-      for (const open of id === "zi" ? [false, true] : [false]) {
+      for (const open of id === "zi" || id === "home" ? [false, true] : [false]) {
         const c = candidates({ ...lookOf(id), column: false }, mode, "sushi" satisfies Sample, { open, fit: 520 });
         c.style.position = "absolute";
         c.style.left = "20px";
@@ -800,9 +913,24 @@ export class House {
     }
     const side = document.createElement("div");
     side.className = "side";
-    const worn = id === wornId();
-    side.innerHTML = `<h2 class="px p24">${nameOf(id)}</h2><div class="acts">${worn ? `<span class="mute">${t("使用中", "使用中")}</span>` : `<button class="bt main" data-wear="${id}">${t("換上", "换上")}</button>`}</div><div class="rows">${id === "zi" ? control("face") + control("picture") : control("shape")}${control("size")}</div>`;
+    side.innerHTML = `<h2 class="px p24">${nameOf(id)}${flag(id)}</h2><div class="acts">${this.acts(id)}</div><div class="rows">${id.startsWith(GLASS) ? control("shape") : id === "christmas" ? "" : control("face") + control("picture")}${control("size")}</div>`;
     return [left, side];
+  }
+
+  /** The festival of today with its two buttons, the next one when it is close, and the skins of the years before. */
+  private inFestivals(): string {
+    const f = store.festival;
+    const picture = (id: SkinId, w: number, h: number) => `<span data-swatch="${id}" data-w="${w}" data-h="${h}"></span>`;
+    const about = (id: SkinId) => {
+      if (id !== wornId()) return `${t("到", "到")} ${onDay(f!.until)}`;
+      if (ownId() === id) return t("過後繼續穿", "过后继续穿");
+      return t(`到 ${onDay(f!.until)}，之後換回${nameOf(ownId())}`, `到 ${onDay(f!.until)}，之后换回${nameOf(ownId())}`);
+    };
+    const today0 = f ? `<div class="fnow">${picture(f.skin, 240, 150)}<div><h2 class="px p24">${nameOf(f.skin)}${flag(f.skin)}</h2><div class="mute">${about(f.skin)}</div><div class="acts">${this.acts(f.skin)}</div></div></div>` : "";
+    const next = f?.skin === "christmas" ? `<div class="fnow small">${picture("home", 96, 58)}<div><b>${nameOf("home")}</b>${flag("home")}<div class="mute">${t(`${onDay(FEASTS.home.from)}換上`, `${onDay(FEASTS.home.from)}换上`)}</div></div></div>` : "";
+    const past = feastIds().filter((k) => k !== f?.skin);
+    const years = past.map((k) => `<div class="year">${px(FEASTS[k].year, 24)}<button data-panel="detail:${k}">${picture(k, 88, 58)}${flag(k)}<span>${nameOf(k)}</span></button></div>`);
+    return today0 + next + (years.length ? `<h3>${t("往年", "往年")}</h3>${years.join("")}` : "");
   }
 
   private inPanel(kind: string): string {
@@ -816,10 +944,7 @@ export class House {
       case "input":
         return title(t("輸入", "输入")) + rows(control("way"), control("script"), control("mix"));
       case "fest":
-        return (
-          title(t("節日", "节日")) +
-          rows(control("festival"), ...this.festivals.filter((f) => f.main && f.day >= todayIndex()).slice(0, 4).map((f) => pr(esc(tt(f.name)), px(`${ymd(f.day).m}/${ymd(f.day).d}`))))
-        );
+        return title(t("節日", "节日")) + rows(control("festival", t("節日到了自動換上", "节日到了自动换上"))) + this.inFestivals();
       case "cats":
         return title(t("小貓", "小猫")) + rows(control("pets"), control("walk"), go(t("客廳", "客厅"), "lounge"));
       case "privacy":
@@ -856,7 +981,7 @@ export class House {
     return [
       ...ROOMS.map((r, i) => ({ name: tt(r.name), at: this.key(i + 1), run: () => this.go(i) })),
       ...settings.flatMap(([kind, name, keys]) => [{ name, at: t("設定", "设置"), run: open(kind) }, ...keys.filter(has).map((k) => ({ name: tt(settingOf(k).name), at: name, run: open(kind) }))]),
-      ...skinIds().map((id) => ({ name: nameOf(id), at: t("皮膚", "皮肤"), run: () => { this.look = id; this.fill(CLOSET); this.go(CLOSET); } })),
+      ...[...skinIds(), ...feastIds()].map((id) => ({ name: nameOf(id), at: t("皮膚", "皮肤"), run: () => { this.look = id; this.fill(CLOSET); this.go(CLOSET); } })),
       { name: t("爪印本", "爪印本"), at: shelf, run: page("book") },
       { name: t("生活照", "生活照"), at: shelf, run: page("photos") },
       { name: t("成就", "成就"), at: shelf, run: page("trophies") },
@@ -938,6 +1063,8 @@ export class House {
       else if (d.opt !== undefined) void this.turn(b.closest<HTMLElement>("[data-set]")!.dataset.set as Key, d.opt);
       else if (d.set !== undefined) void this.turn(d.set as Key);
       else if (d.wear !== undefined) void this.wear(d.wear);
+      else if (d.keep !== undefined) void this.keep();
+      else if (d.back !== undefined) void this.back();
       else if (d.undo !== undefined) void this.undo();
       else if (d.panel !== undefined) this.open(d.panel);
       else if (d.book !== undefined) this.open(`book:${d.book}`);
@@ -1093,14 +1220,14 @@ export class House {
     }
     if (held) {
       if (!side || !this.panel?.startsWith("detail:")) return false;
-      const ids = skinIds();
+      const ids = [...skinIds(), ...feastIds()];
       this.look = ids[(ids.indexOf(this.panel.slice(7)) + side + ids.length) % ids.length];
       this.fill(CLOSET);
       this.open(`detail:${this.look}`);
       return true;
     }
     if (side && focus?.dataset.skin) {
-      const ids = skinIds();
+      const ids = [...skinIds(), ...feastIds()];
       const id = ids[(ids.indexOf(this.look) + side + ids.length) % ids.length];
       this.reflect(id, false);
       this.q(`.r-closet [data-skin="${id}"]`)!.focus({ preventScroll: true });

@@ -34,6 +34,9 @@ meowpuut-activity = { path = "../../Engine/closed/crates/meowpuut-activity" }
 # 字景, the landscape in type: the journey scroll, the rooms' small pictures and the first run's pictures
 # (glyph.rs). No dependencies of its own.
 meowpuut-glyph = { path = "../../Engine/crates/meowpuut-glyph" }
+# Which days a festival's skin goes on by itself, and 「回家」's flight (voyage.rs).
+meowpuut-candidates = { path = "../../Engine/crates/meowpuut-candidates" }
+meowpuut-voyage = { path = "../../Engine/closed/crates/meowpuut-voyage" }
 # 生活照 (photos.rs): plain GETs of the phones' public photo bucket. Blocking and small (no async runtime of its own);
 # rustls with the bundled roots, so no system TLS differences between the two platforms. The only HTTP client here:
 # Tauri's own tree has reqwest only for wasm.

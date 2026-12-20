@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "Companion.json";
 /// What the closet holds: 日常玻璃 and 字景, the two the input methods can draw.
-pub const SKINS: [&str; 2] = ["daily", "glyph"];
+pub const SKINS: [&str; 4] = ["daily", "glyph", "christmas", "home"];
 /// The switches whose first turn-on shows the explanation page.
 pub const EXPLAINED: [&str; 5] = ["record", "share", "app", "track", "cloud"];
 /// 「1 小時」.

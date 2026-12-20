@@ -1,15 +1,16 @@
 //! Festival calendar for the Paw Book (vermilion festival days) and achievement counting (`FEST_1`, `FEST_12`).
 //!
-//! Reads the bundled festival tables (the 24 core festivals from `Resources/Festivals/festivals.json`, prioritized,
+//! Reads the bundled festival tables (the 24 core festivals from `assets/festivals/festivals.json`, prioritized,
 //! plus the world festival calendar from `festivals-world.days.json`, the same file as the phones').
 //! Never leaks named dates to Steam: only distinct festival IDs met on days the user typed are counted locally.
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
+use meowpuut_candidates::Festival;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-const CORE_JSON: &str = include_str!("../../../Resources/Festivals/festivals.json");
+const CORE_JSON: &str = include_str!("../../../assets/festivals/festivals.json");
 const WORLD_JSON: &str = include_str!("../festivals-world.days.json");
 const UNIX_EPOCH: Option<NaiveDate> = NaiveDate::from_ymd_opt(1970, 1, 1);
 
@@ -103,6 +104,29 @@ fn calendar() -> &'static Calendar {
         }
         Calendar { by_day }
     })
+}
+
+/// A festival whose own skin goes on by itself (docs/FESTIVALS.md). Which days those are is Core's to say, for the candidate
+/// window and the rooms alike.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FestivalSkin {
+    /// What `festivalsSkipped` keeps when the person would rather not wear it: `home-2027`.
+    pub id: String,
+    /// `christmas` or `home`, as in `candidateSkin`.
+    pub skin: &'static str,
+    /// Its last day, as month and day.
+    pub until: (u32, u32),
+}
+
+/// The festival on this day.
+#[must_use]
+pub fn skin_on(day: NaiveDate) -> Option<FestivalSkin> {
+    let (festival, year) = Festival::on(day.year(), day.month(), day.day())?;
+    let skin = match festival {
+        Festival::Christmas => "christmas",
+        Festival::Home => "home",
+    };
+    Some(FestivalSkin { id: format!("{skin}-{year}"), skin, until: festival.days()[1] })
 }
 
 /// Primary festival (if any) on `day`. Core festivals take priority over world ones.

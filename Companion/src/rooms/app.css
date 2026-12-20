@@ -194,6 +194,24 @@
 .house .k-look .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; }
 .house .k-look .cols > * { height: 38px; padding: 0; }
 
+/* a festival's skin: a small red pennant, the same on every picture and beside every name */
+.house .flag { display: inline-block; flex: none; font: 400 12px/18px var(--px); -webkit-font-smoothing: none; color: #FFF6E4; background: #C43C28; padding: 0 9px 0 5px; height: 18px; letter-spacing: 0; white-space: nowrap; vertical-align: middle; clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 50%, 100% 100%, 0 100%); }
+.house .fcard { clip-path: inset(-20px -20px 6px -20px); }
+.house .fcard > .flag, .house .year .flag { position: absolute; left: 6px; top: -9px; }
+.house .fcard.worn::after { content: ""; position: absolute; inset: 0 0 2px; box-shadow: inset 0 0 0 2px var(--red); }
+.house .fcard.on:not(.worn)::after { content: ""; position: absolute; inset: 0 0 2px; box-shadow: inset 0 0 0 2px var(--ink); }
+.house h2 .flag, .house .fnow b + .flag { margin-left: 12px; }
+.house .gbar .flag { margin-left: -4px; font-size: 12px; }
+.house .sbar .flag { margin-left: 4px; }
+.house .swatch { display: block; position: relative; flex: none; overflow: hidden; background: #DCE5EE; }
+.house.dark .swatch { background: #111B2B; }
+.house .fnow { display: flex; gap: 20px; align-items: center; margin-top: 12px; }
+.house .fnow .acts { margin-top: 18px; }
+.house .year { display: flex; align-items: center; gap: 20px; padding: 16px 0 10px; border-top: 1px dashed var(--rule); }
+.house .year button { position: relative; text-align: center; }
+.house .year button > span:last-child { display: block; }
+.house .year button:hover { color: var(--redt); }
+
 /* a change of clothes: the coat swings on its hook and settles; the mirror turns to the skin with one glint */
 .house .coat.swing { animation: swing .9s cubic-bezier(.3,0,.4,1); }
 @keyframes swing { 0% { transform: rotate(-9deg); } 28% { transform: rotate(6deg); } 52% { transform: rotate(-3.4deg); } 75% { transform: rotate(1.4deg); } }

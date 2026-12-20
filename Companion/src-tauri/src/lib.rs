@@ -39,6 +39,7 @@ pub mod shot;
 pub mod sharing;
 pub mod steam;
 pub mod sync_inspect;
+pub mod voyage;
 
 use activity::{ActivityLedger, ActivityView};
 use cloud::CloudState;
@@ -438,6 +439,12 @@ async fn uninstall_system_components(state: tauri::State<'_, AppState>) -> Resul
     tauri::async_runtime::spawn_blocking(move || install::uninstall_system_components(platform, trial))
         .await
         .map_err(text)?
+}
+
+/// The festival whose skin is on now, if it is one of those days.
+#[tauri::command]
+fn festival_now() -> Option<festivals::FestivalSkin> {
+    festivals::skin_on(chrono::Local::now().date_naive())
 }
 
 #[tauri::command]
@@ -885,6 +892,9 @@ pub fn run() {
             desk_set_out,
             uninstall_system_components,
             book_festivals,
+            festival_now,
+            voyage::flight_shader,
+            voyage::flight_picture,
             mobile_sync_status,
             mobile_sync_create_pass,
             mobile_sync_set_pass,

@@ -20,7 +20,7 @@ function roomPlan(W, H) {
     cats: { ground: F - 40, hx: C - 190, sign: { x: C + 130, y: F - 270, w: 320, h: 196 } },
 set: settingPlan(C, H) };
 }
-/** o: dark, W, H, dpr, weather; look(): { typing, happy, gone, away, pets, met, at, peek, pat, busy } read every frame; met: how many of the twelve lanterns are lit, at: the one the cats stand by. Returns draw(pos pair, seconds). */
+/** o: dark, W, H, dpr, weather; look(): { typing, happy, gone, away, pets, met, at, peek, pat, busy, outside } read every frame; outside: a picture the size of the window in place of the view; met: how many of the twelve lanterns are lit, at: the one the cats stand by. Returns draw(pos pair, seconds). */
 export function Rooms(canvas, o) {
   const { W, H } = o, DPR = o.dpr || 2, DARK = o.dark, K = RoomKit(DARK, W, H, DPR, o.weather), plan = roomPlan(W, H), { C, F } = plan;
   const { PAL, OAK, WX, SNOWY, bayer, birds, blob, cat, clouds, disc, dust, fbm, hash, land, makePen, meteor, mix, offscreen, oval, overcast, peaks, pick, plank, precip, ripple, screenFill, smooth, snowLine, stars, tone, vnoise, weatherStep, wrap } = K;
@@ -67,16 +67,16 @@ export function Rooms(canvas, o) {
     for (let x = 0; x < 76; x += 10) p.block(side < 0 ? at + x : at - x - 4, rod - 2, 4, 8, OAK.line); const x = side < 0 ? at : at - 34; p.block(x, tie - 2, 34, 6, mix(PAL.paper, PAL.gold, .55)); p.block(x, tie + 2, 34, 2, mix(PAL.paper, PAL.gold, .85));
   }
   function homeFx(p, t, L) {
-    const g = p.g; g.save(); g.beginPath(); g.rect(N.x0 * DPR, N.y0 * DPR, (N.x1 - N.x0) * DPR, (N.y1 - N.y0) * DPR); g.clip(); {
+    const g = p.g; g.save(); g.beginPath(); g.rect(N.x0 * DPR, N.y0 * DPR, (N.x1 - N.x0) * DPR, (N.y1 - N.y0) * DPR); g.clip(); const far = L.outside; if (far) { g.imageSmoothingEnabled = false; g.drawImage(far, N.x0 * DPR, N.y0 * DPR, (N.x1 - N.x0) * DPR, (N.y1 - N.y0) * DPR); g.restore(); } else {
     g.drawImage(view(), 0, 0);
     if (DARK) { for (let i = 0; i < 26; i++) p.glyph(pick('star', hash(i, 4, 8)), N.x0 + hash(i, 1, 8) * (N.x1 - N.x0), N.y0 + hash(i, 2, 8) * 90, 6, tone(.4 + .5 * hash(i, 5, 8)), false, .35 + .65 * (.5 + .5 * Math.sin(t * (.6 + hash(i, 3, 8)) + i * 1.7))); }
     g.save(); g.translate((N.x0 - 120) * DPR, 0); clouds(p, 0, t, N.y0 + 16, 7, 11); if (!DARK) birds(p, 0, t, 3, N.y0 + 20); g.restore();
     for (let i = 0; i < 36; i++) { const sp = .3 + hash(i, 4, 61) * .5; p.turning(hash(i, 3, 61) < .25 ? 'wave' : 'flat', i, 5 + sp * 4, t, N.x0 + hash(i, 2, 61) * (N.x1 - N.x0) + Math.sin(t * sp + i) * 2, whz + 4 + hash(i, 1, 61) ** 1.3 * (N.y1 - whz - 10), 6, tone(.32, PAL.blue), false, .55 + .45 * Math.sin(t * sp * 1.3 + i)); }
     for (let y = whz + 4, j = 0; y < N.y1; y += 6, j++) p.glyph('ー', N.x1 - 78 + Math.sin(t * .8 + j) * 5, y, 6, DARK ? PAL.cream : PAL.red, true, .35 + .55 * (.5 + .5 * Math.sin(t * 1.6 + j * .9)));
-    overcast(p, 0, t, N.y0, whz - 10, 29); precip(p, 0, t, N.y0, N.y1); } g.restore(); if (WX.k.snow > .02) snowLine(p, N.x0, N.x1, N.y1, 6);
+    overcast(p, 0, t, N.y0, whz - 10, 29); precip(p, 0, t, N.y0, N.y1); g.restore(); } if (!far && WX.k.snow > .02) snowLine(p, N.x0, N.x1, N.y1, 6);
     const my = N.y0 + R((N.y1 - N.y0) * .3), mx = R((N.x0 + N.x1) / 4) * 2; p.block(mx - 2, N.y0, 4, N.y1 - N.y0, OAK.line); p.block(mx - 1, N.y0, 2, N.y1 - N.y0, OAK.body); p.block(N.x0, my, N.x1 - N.x0, 4, OAK.line); p.block(N.x0, my + 1, N.x1 - N.x0, 2, OAK.body);
     curtain(p, t, -1); curtain(p, t, 1);
-    if (!DARK && WX.k.cloud < .99) { if (!BEAM) { BEAM = offscreen(); const b = makePen(BEAM.getContext('2d')); for (let y = F + 4; y < H - 10; y += 2) { const k = (y - F) / 108, x0 = N.x0 - 30 - k * 70, x1 = N.x1 - 60 - k * 40; for (let x = e2(x0); x < x1; x += 2) if (Math.abs(x - (x0 + x1) / 2) > 5 && bayer(x, y) < .42 * (1 - k * .7)) b.block(x, y, 2, 2, '#FFFDF4'); } } g.globalAlpha = 1 - WX.k.cloud; g.drawImage(BEAM, 0, 0); g.globalAlpha = 1; for (let i = 0; i < 18; i++) { const k = wrap(t * .02 * (.5 + hash(i, 1, 9)) + hash(i, 2, 9), 1); p.block(R(N.x0 - 20 + hash(i, 3, 9) * 210 - k * 50 + Math.sin(t * .4 + i) * 8), R(F - 40 + k * 130), 2, 2, tone(.5, PAL.gold), Math.max(0, Math.sin(t * .7 + i * 1.3)) * .8 * (1 - WX.k.cloud)); } }
+    if (!far && !DARK && WX.k.cloud < .99) { if (!BEAM) { BEAM = offscreen(); const b = makePen(BEAM.getContext('2d')); for (let y = F + 4; y < H - 10; y += 2) { const k = (y - F) / 108, x0 = N.x0 - 30 - k * 70, x1 = N.x1 - 60 - k * 40; for (let x = e2(x0); x < x1; x += 2) if (Math.abs(x - (x0 + x1) / 2) > 5 && bayer(x, y) < .42 * (1 - k * .7)) b.block(x, y, 2, 2, '#FFFDF4'); } } g.globalAlpha = 1 - WX.k.cloud; g.drawImage(BEAM, 0, 0); g.globalAlpha = 1; for (let i = 0; i < 18; i++) { const k = wrap(t * .02 * (.5 + hash(i, 1, 9)) + hash(i, 2, 9), 1); p.block(R(N.x0 - 20 + hash(i, 3, 9) * 210 - k * 50 + Math.sin(t * .4 + i) * 8), R(F - 40 + k * 130), 2, 2, tone(.5, PAL.gold), Math.max(0, Math.sin(t * .7 + i * 1.3)) * .8 * (1 - WX.k.cloud)); } }
     const q = HM.cushion; if (L.pets) { if (L.happy) sit(p, 'mimi', 'sit', q.x - 22, q.y - 2, t, { face: 'happy' }); else { sit(p, 'mimi', 'sleep', q.x - 24, q.y - 2, t); z(p, q.x + 18, q.y - 24, t); } }
     if (L.pets) sit(p, 'momo', L.away ? 'sleep' : L.typing ? 'sit' : wrap(t, 14) > 10.5 ? 'back' : 'sit', S.x + 60, mon.top, t, { face: L.gone ? 'wide' : L.happy ? 'happy' : L.typing ? 'focus' : undefined });
   }

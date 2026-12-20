@@ -8,7 +8,8 @@
 // 日常玻璃 follows the six colour families of the paper tokens (assets/brand/paper/paper-tokens.json, as generated
 // into Sources/PaperTokens.swift); the other values are the c-porch prototype's (design-preview/pc/c-porch).
 
-import type { SkinKey } from "./api";
+/** The two that dress pages; a festival's skin is the candidate window's alone. */
+export type PageSkin = "daily" | "glyph";
 import { t } from "./i18n";
 
 interface Tokens {
@@ -25,7 +26,7 @@ interface Tokens {
 }
 
 export interface Skin {
-  key: SkinKey;
+  key: PageSkin;
   no: string;
   name: [string, string];
   note: [string, string];
@@ -38,7 +39,7 @@ export interface Skin {
   dark: Tokens;
 }
 
-export const SKINS: Record<SkinKey, Skin> = {
+export const SKINS: Record<PageSkin, Skin> = {
   daily: {
     key: "daily", no: "No.01", name: ["日常玻璃", "日常玻璃"], note: ["預設・六個色系", "默认・六个色系"],
     world: "paper", mat: "glass", face: "round", r: 20, line: 1,
@@ -75,7 +76,7 @@ function mix(a: string, b: string, k: number): string {
   return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join("");
 }
 
-export function tokensOf(key: SkinKey, palette: string | null, dark: boolean): Tokens {
+export function tokensOf(key: PageSkin, palette: string | null, dark: boolean): Tokens {
   const base = SKINS[key][dark ? "dark" : "light"];
   if (key !== "daily" || !palette || palette === "rose" || !PALETTES[palette]) return base;
   const [paper, paper2, ink, mute, pill, stamp] = PALETTES[palette][dark ? "dark" : "light"];
@@ -86,7 +87,7 @@ const ROUND = '"Meowpuut Paper Round", ui-rounded, "SF Pro Rounded", -apple-syst
 const PIXEL = '"Meowpuut Pixel A", ui-monospace, monospace';
 
 /** Dresses `target` (the page, or one preview card) in a skin. */
-export function applySkin(target: HTMLElement, key: SkinKey, palette: string | null = null, dark = isDark()): void {
+export function applySkin(target: HTMLElement, key: PageSkin, palette: string | null = null, dark = isDark()): void {
   const s = SKINS[key];
   const tk = tokensOf(key, palette, dark);
   const st = target.style;

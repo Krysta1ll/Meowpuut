@@ -16,6 +16,9 @@ export const CAT = {
   momoWave: new URL("../../assets/brand/cats/sprites/momo_wave@2x.png", import.meta.url).href,
   mimimoLounge: new URL("../../assets/brand/cats/sprites/mimimo_edge_lounge@2x.png", import.meta.url).href,
   momoLounge: new URL("../../assets/brand/cats/sprites/momo_edge_lounge@2x.png", import.meta.url).href,
+  christmasMimimo: new URL("../../Resources/Christmas/christmas_mimimo@2x.png", import.meta.url).href,
+  christmasMomo: new URL("../../Resources/Christmas/christmas_momo@2x.png", import.meta.url).href,
+  christmasSnow: new URL("../../Resources/Christmas/christmas_snow@2x.png", import.meta.url).href,
   mimimoPixel: new URL("./art/pixel_mimimo.png", import.meta.url).href,
   momoPixel: new URL("./art/pixel_momo.png", import.meta.url).href,
 };

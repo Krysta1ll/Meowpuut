@@ -1932,6 +1932,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "meowpuut-candidates"
+version = "0.8.0"
+
+[[package]]
 name = "meowpuut-companion"
 version = "0.1.0"
 dependencies = [
@@ -1941,8 +1945,10 @@ dependencies = [
  "core-foundation-sys",
  "getrandom 0.3.4",
  "meowpuut-activity",
+ "meowpuut-candidates",
  "meowpuut-glyph",
  "meowpuut-pets",
+ "meowpuut-voyage",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -1968,6 +1974,17 @@ version = "0.8.0"
 [[package]]
 name = "meowpuut-pets"
 version = "0.8.0"
+
+[[package]]
+name = "meowpuut-script"
+version = "0.8.0"
+
+[[package]]
+name = "meowpuut-voyage"
+version = "0.8.0"
+dependencies = [
+ "meowpuut-script",
+]
 
 [[package]]
 name = "mime"

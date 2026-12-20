@@ -1,12 +1,13 @@
 // The candidate window as the rooms show it: the same sizes, order and shapes the input methods draw
-// (Engine/crates/meowpuut-candidates for 字景, Sources/GlassShapes.swift for the glass), filled with a fixed word.
+// (Engine/crates/meowpuut-candidates, Sources/CandidateView.swift, Sources/GlassShapes.swift for the glass), filled with a fixed word.
 // A picture to choose by; typing for real happens in the screen on 首頁, with the real input method.
 
 import { CAT } from "../art";
-import type { TextSize } from "../api";
+import type { FestivalKey, TextSize } from "../api";
 import { hasEngine, picture } from "../glyph";
 import { isSimplified } from "../i18n";
 import { PALETTES } from "../skins";
+import { flight } from "./flight";
 
 export type Mode = "light" | "dark";
 
@@ -40,8 +41,8 @@ export const typed = (sample: Sample, zhuyin: boolean): string => SAMPLES[sample
 const wordsOf = (sample: Sample): string[] => SAMPLES[sample][isSimplified() ? "hans" : "hant"].split(" ");
 
 export interface Look {
-  /** `glyph` for 字景, else the glass in this colour family. */
-  skin: "glyph" | "glass";
+  /** `glass` is the glass in this colour family. */
+  skin: "glyph" | "glass" | FestivalKey;
   palette: string;
   shape: string;
   count: number;
@@ -94,7 +95,8 @@ export function land(place: number, mode: Mode, w: number, h: number): HTMLCanva
 /** A candidate window, as wide as its words (at most `fit`: then it shows fewer of them). */
 export function candidates(look: Look, mode: Mode, sample: Sample, o: { open?: boolean; fit?: number } = {}): HTMLElement {
   for (let count = look.count; ; count--) {
-    const made = look.skin === "glyph" ? glyphWindow({ ...look, count }, mode, sample, !!o.open) : glassWindow({ ...look, count }, mode, sample);
+    const one = { ...look, count };
+    const made = look.skin === "glass" ? glassWindow(one, mode, sample) : look.skin === "christmas" ? christmasWindow(one, mode, sample) : glyphWindow(one, look.skin === "home" ? "dark" : mode, sample, !!o.open);
     if (!o.fit || count <= 3 || parseFloat(made.style.width) <= o.fit) return made;
   }
 }
@@ -174,10 +176,53 @@ function glyphWindow(look: Look, mode: Mode, sample: Sample, open: boolean): HTM
   body.prepend(list);
   if (pic) {
     const v = box(`position:absolute;right:0;bottom:0;border-${tall ? "top" : "left"}:1px solid ${c.rule}`);
-    v.append(land(look.place, mode, tall ? pic : pic - 1, tall ? picH - 1 : picH));
+    const [pw, ph] = [tall ? pic : pic - 1, tall ? picH - 1 : picH];
+    v.append(look.skin === "home" ? flight(pw, ph, { cats: true }) : land(look.place, mode, pw, ph));
     body.append(v);
   }
   root.append(box(`position:absolute;inset:0;background:${c.ink};clip-path:var(--step)`), body);
+  return root;
+}
+
+const WINTER = {
+  light: { paper: "#F8FAFC", edge: "#D3DCE5", ink: "#22324A", mute: "#5A6B80", pill: "#3E5872", on: "#FFFFFF" },
+  dark: { paper: "#1D2836", edge: "#3A4656", ink: "#E7EDF4", mute: "#93A3B8", pill: "#C08A4A", on: "#1B1209" },
+};
+const SEATS = 65;
+
+/** 聖誕: a plain card with snow on its edge, and the cats in their winter things at the right end. */
+function christmasWindow(look: Look, mode: Mode, sample: Sample): HTMLElement {
+  const c = WINTER[mode];
+  const [size, H] = SIZES[look.size];
+  const words = wordsOf(sample);
+  const ja = words.findIndex((w) => w.endsWith("*"));
+  if (ja >= 0) words.splice(look.count - 1, 0, ...words.splice(ja, 1));
+  const shown = words.slice(0, look.count);
+  const of = (w: string, n: number) => widthOf(plain(w), `600 ${size}px ${UI}`) + (w.endsWith("*") ? 13 : 0) + widthOf(String(n), `11px ${UI}`) + 23;
+  const rh = H - 6;
+  const seats = look.picture ? SEATS : 0;
+  const w = look.column ? Math.max(96, seats + 20, ...shown.map((x, i) => of(x, i + 1) + 10)) : shown.reduce((sum, x, i) => sum + of(x, i + 1), 0) + 30 + seats;
+  const rows = shown.length * rh + 6;
+  const h = look.column ? rows + (seats ? 46 : 0) + 18 : H;
+  let x = 5;
+  const cells = shown.map((word, i) => {
+    const on = i === 0;
+    const q = look.column ? w - 6 : of(word, i + 1);
+    const cell = `<div style="position:absolute;left:${look.column ? 3 : x}px;top:${look.column ? 3 + i * rh : 4}px;width:${q - 2}px;height:${look.column ? rh - 2 : H - 8}px;border-radius:8px;display:flex;align-items:center;padding-left:8px;white-space:nowrap;font:${on ? 600 : 400} ${size}px ${UI};${on ? `background:${c.pill};color:${c.on}` : ""}"><span style="font:11px ${UI};margin-right:5px;color:${on ? c.on : c.mute}">${i + 1}</span>${plain(word)}${word.endsWith("*") ? paw(on ? c.on : c.mute) : ""}</div>`;
+    x += q;
+    return cell;
+  });
+  const glow = mode === "dark" ? "filter:drop-shadow(0 0 1.6px rgba(255,237,214,.42));" : "";
+  const [left, top] = look.column ? [(w - SEATS) / 2, rows] : [w - SEATS, 0];
+  const cat = (src: string, at: number, more = "") => `<img src="${src}" alt="" style="position:absolute;left:${left + at}px;top:${top + 6}px;width:39px;height:39px;${more}">`;
+  const root = box(`position:relative;width:${w}px;height:${h}px;color:${c.ink}`);
+  root.innerHTML = `
+    <div style="position:absolute;inset:0;border-radius:13px;overflow:hidden;background:${c.paper};box-shadow:inset 0 0 0 .5px ${c.edge}">
+      ${cells.join("")}${seats ? cat(CAT.christmasMimimo, -5, glow) + cat(CAT.christmasMomo, 23) : ""}
+      <span style="position:absolute;${look.column ? `left:${(w - 12) / 2}px;bottom:3px` : `right:${seats + 8}px;top:${(h - 12) / 2}px`}">${chevron(c.mute)}</span>
+    </div>
+    <div style="position:absolute;left:-1px;right:-1px;top:-8px;height:17px;border-style:solid;border-width:0 38px;border-image:url('${CAT.christmasSnow}') 0 76 fill stretch;pointer-events:none"></div>`;
+  root.style.filter = `drop-shadow(0 1px 1px rgba(0,0,0,.14)) drop-shadow(0 5px 12px rgba(0,0,0,${mode === "dark" ? 0.5 : 0.16}))`;
   return root;
 }
 

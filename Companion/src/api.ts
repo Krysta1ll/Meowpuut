@@ -19,7 +19,16 @@ import type {
 export type * from "./lounge_types";
 
 export type Platform = "mac" | "windows";
-export type SkinKey = "daily" | "glyph";
+export type FestivalKey = "christmas" | "home";
+/** The closet's skins: 日常玻璃, 字景, or a festival's skin kept on after its days. */
+export type SkinKey = "daily" | "glyph" | FestivalKey;
+/** The festival whose skin goes on by itself now (src-tauri/src/festivals.rs). */
+export interface FestivalSkin {
+  id: string;
+  skin: FestivalKey;
+  /** Its last day: month, day. */
+  until: [number, number];
+}
 export type TextSize = "small" | "standard" | "large";
 export type TypingSeat = "split" | "glass";
 export type ShareLimit = "hour" | "today" | "untilOff";
@@ -104,7 +113,7 @@ export interface Settings {
   mixJapanese: boolean;
   candidateTextSize: TextSize;
   /** Which candidate window the input method draws; follows the worn skin ("glyph" = 字景, else "glass"). */
-  candidateSkin: "glass" | "glyph";
+  candidateSkin: "glass" | "glyph" | FestivalKey;
   /** Candidates in the closed row. */
   candidateCount: 5 | 7 | 9;
   candidateDirection: "row" | "column";
@@ -116,8 +125,9 @@ export interface Settings {
   modeHint: boolean;
   /** null on Windows, which follows the system. */
   tone: "system" | "light" | "dark" | null;
-  /** null on Windows, where the glass has no outfits yet. */
-  festivalOutfits: boolean | null;
+  festivalOutfits: boolean;
+  /** The festivals not worn this time, by id. */
+  festivalsSkipped: string[];
   palette: string | null;
   glassShape: string | null;
   deskPets: boolean;
@@ -282,7 +292,6 @@ export type Change =
   | { key: "simplified"; value: boolean }
   | { key: "mixJapanese"; value: boolean }
   | { key: "candidateTextSize"; value: TextSize }
-  | { key: "candidateSkin"; value: "glass" | "glyph" }
   | { key: "candidateCount"; value: 5 | 7 | 9 }
   | { key: "candidateDirection"; value: "row" | "column" }
   | { key: "candidateFace"; value: "clear" | "pixel" }
@@ -290,6 +299,7 @@ export type Change =
   | { key: "modeHint"; value: boolean }
   | { key: "tone"; value: "system" | "light" | "dark" }
   | { key: "festivalOutfits"; value: boolean }
+  | { key: "festivalsSkipped"; value: string[] }
   | { key: "palette"; value: string }
   | { key: "glassShape"; value: string }
   | { key: "deskPets"; value: boolean }
@@ -320,6 +330,7 @@ export const api = {
   checkInputSource: () => call<InstallOutcome>("check_input_source"),
   deskSetOut: (out: boolean) => call<boolean>("desk_set_out", { out }),
   uninstallSystemComponents: () => call<string>("uninstall_system_components"),
+  festivalNow: () => call<FestivalSkin | null>("festival_now"),
   bookFestivals: (firstDay: number, lastDay: number) => call<FestivalDay[]>("book_festivals", { firstDay, lastDay }),
   mobileSyncStatus: () => call<MobileSyncStatus>("mobile_sync_status"),
   mobileSyncCreatePass: () => call<MobileSyncStatus>("mobile_sync_create_pass"),
@@ -366,7 +377,7 @@ const params = new URLSearchParams(location.search);
 const fake = {
   settings: {
     inputMode: "pinyin", simplified: false, mixJapanese: false, candidateTextSize: "standard", candidateSkin: "glyph", candidateCount: 7, candidateDirection: "row", candidateFace: "clear",
-    candidatePicture: true, modeHint: true, tone: "system", festivalOutfits: true, palette: "rose", glassShape: "capsule",
+    candidatePicture: true, modeHint: true, tone: "system", festivalOutfits: true, festivalsSkipped: [], palette: "rose", glassShape: "capsule",
     deskPets: true, catsOn: true, typingSeat: "split", activityStats: params.has("activity"), activityPaused: false, activityHidden: ["com.apple.Safari"],
   } as Settings,
   companion: {
@@ -461,7 +472,7 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
         (fake.settings as unknown as Record<string, unknown>)[change.key] = change.value;
         if (change.key === "activityStats" && !change.value) fake.companion.share.on = false;
       }
-      const settings = platform === "windows" ? { ...fake.settings, inputMode: null, palette: null, glassShape: null, tone: null, festivalOutfits: null } : fake.settings;
+      const settings = platform === "windows" ? { ...fake.settings, inputMode: null, palette: null, glassShape: null, tone: null } : fake.settings;
       return { settings, location: "(browser preview)" } satisfies SettingsView;
     }
     case "companion_read":
@@ -470,7 +481,7 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
       const { share, shareApp, shareTrack, shareLimit, explained, ...rest } = args!.patch as CompanionPatch;
       Object.assign(fake.companion, rest);
       // As the companion does: the worn skin decides the candidate window.
-      if (rest.skin) fake.settings.candidateSkin = rest.skin === "glyph" ? "glyph" : "glass";
+      if (rest.skin) fake.settings.candidateSkin = rest.skin === "daily" ? "glass" : rest.skin;
       const sh = fake.companion.share;
       if (share !== undefined) sh.on = share;
       if (shareApp !== undefined) sh.showApp = shareApp;
@@ -517,6 +528,12 @@ async function mock(command: string, args?: Record<string, unknown>): Promise<un
       return fake.settings.deskPets;
     case "uninstall_system_components":
       return "瀏覽器預覽模式：未改動系統元件。";
+    case "festival_now": {
+      // `?day=christmas` or `?day=home` shows the rooms on one of those days.
+      const day = params.get("day");
+      if (day === "christmas") return { id: "christmas-2026", skin: day, until: [12, 27] } satisfies FestivalSkin;
+      return day === "home" ? ({ id: "home-2027", skin: day, until: [1, 1] } satisfies FestivalSkin) : null;
+    }
     case "book_festivals":
       return ([
         { day: 20812, id: "christmas", name: ["聖誕節", "圣诞节"], main: true },

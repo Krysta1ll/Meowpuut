@@ -16,8 +16,8 @@
 //! and 「顯示 App 名稱」 are on (see `AppState::sync_app_name_gate`). The companion only writes them; the desk
 //! picks them up at once (the distributed notification on macOS, `RegNotifyChangeKeyValue` on Windows).
 //!
-//! The candidate window's skin (`candidateSkin` on macOS: "glass" | "glyph"; `CandidateSkin` DWORD on Windows: 0 glass,
-//! 1 glyph) follows the skin worn in the closet (`Companion.json` `skin`): [`CandidateSkin::worn`] maps it and
+//! The candidate window's skin (`candidateSkin` on macOS: "glass" | "glyph" | "christmas" | "home"; `CandidateSkin` DWORD on
+//! Windows: 0 to 3 in that order) follows the skin worn in the closet (`Companion.json` `skin`): [`CandidateSkin::worn`] maps it and
 //! [`sync_candidate_skin`] writes it when the companion starts and whenever the worn skin changes. Only the companion
 //! writes it; the input methods read it and switch live.
 //!
@@ -90,56 +90,47 @@ impl TypingSeat {
     }
 }
 
-/// Which candidate window the input method draws: 字景 (default, `Companion.json` skin "glyph") or 日常玻璃.
+/// Which candidate window the input method draws: 字景 (default, `Companion.json` skin "glyph"), 日常玻璃, or a festival's skin
+/// that is kept on after its days.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CandidateSkin {
     Glass,
     #[default]
     Glyph,
+    Christmas,
+    Home,
 }
 
 impl CandidateSkin {
-    /// The candidate window of a closet skin: 字景 for "glyph", the glass for every other skin (the other three skins
-    /// change the pages and the home keyboard only).
+    const ALL: [Self; 4] = [Self::Glass, Self::Glyph, Self::Christmas, Self::Home];
+
+    /// The candidate window of a closet skin: the same name, but for the glass, which the closet calls "daily".
     pub fn worn(closet_skin: &str) -> Self {
-        if closet_skin == "glyph" {
-            Self::Glyph
-        } else {
-            Self::Glass
-        }
+        Self::ALL.into_iter().find(|s| s.key() == closet_skin).unwrap_or(Self::Glass)
     }
 
     fn key(self) -> &'static str {
         match self {
             Self::Glass => "glass",
             Self::Glyph => "glyph",
+            Self::Christmas => "christmas",
+            Self::Home => "home",
         }
     }
 
-    /// The input method reads anything but `glass` as 字景.
+    /// The input method reads a name it does not know as 字景.
     fn from_key(key: &str) -> Self {
-        if key == "glass" {
-            Self::Glass
-        } else {
-            Self::Glyph
-        }
+        Self::ALL.into_iter().find(|s| s.key() == key).unwrap_or_default()
     }
 
-    /// `CandidateSkin` DWORD: 0 glass, 1 glyph (anything but 0 reads as 字景).
+    /// `CandidateSkin` DWORD: the place in `ALL`.
     fn dword(self) -> u32 {
-        match self {
-            Self::Glass => 0,
-            Self::Glyph => 1,
-        }
+        self as u32
     }
 
     fn from_dword(value: u32) -> Self {
-        if value == 0 {
-            Self::Glass
-        } else {
-            Self::Glyph
-        }
+        Self::ALL.into_iter().find(|s| s.dword() == value).unwrap_or_default()
     }
 }
 
@@ -254,8 +245,10 @@ pub struct Settings {
     pub mode_hint: bool,
     /// 明暗; Windows follows the system.
     pub tone: Option<String>,
-    /// 節日裝扮 of the glass; Windows has no switch.
-    pub festival_outfits: Option<bool>,
+    /// 節日自動換裝.
+    pub festival_outfits: bool,
+    /// The festivals not worn this time, by id (`home-2027`; festivals.rs).
+    pub festivals_skipped: Vec<String>,
     /// 日常玻璃's colour family (`candidatePalette`).
     pub palette: Option<String>,
     /// 日常玻璃's shape (`glassShape`).
@@ -289,6 +282,8 @@ pub enum Change {
     ModeHint(bool),
     Tone(String),
     FestivalOutfits(bool),
+    /// The whole list.
+    FestivalsSkipped(Vec<String>),
     Palette(String),
     GlassShape(String),
     DeskPets(bool),
@@ -401,6 +396,13 @@ impl MacSettings {
     fn parse(values: &Map<String, Value>) -> Settings {
         let string = |key: &str| values.get(key).and_then(Value::as_str);
         let flag = |key: &str| values.get(key).and_then(Value::as_bool);
+        let strings = |key: &str| {
+            values
+                .get(key)
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>())
+                .unwrap_or_default()
+        };
         let pick = |key: &str, allowed: &[&str], fallback: &str| {
             string(key).filter(|v| allowed.contains(v)).unwrap_or(fallback).to_owned()
         };
@@ -416,7 +418,8 @@ impl MacSettings {
             candidate_picture: flag("candidatePicture").unwrap_or(true),
             mode_hint: flag("modeHint").unwrap_or(true),
             tone: Some(pick("candidateTone", &TONES, "system")),
-            festival_outfits: Some(flag("festivalOutfits").unwrap_or(true)),
+            festival_outfits: flag("festivalOutfits").unwrap_or(true),
+            festivals_skipped: strings("festivalsSkipped"),
             palette: Some(pick("candidatePalette", &PALETTES, "rose")),
             glass_shape: Some(pick("glassShape", &SHAPES, "capsule")),
             desk_pets: flag("deskPets").unwrap_or(true),
@@ -424,13 +427,7 @@ impl MacSettings {
             typing_seat: string("typingSeat").map(TypingSeat::from_key).unwrap_or_default(),
             activity_stats: flag("activityStats").unwrap_or(false),
             activity_paused: flag("activityPaused").unwrap_or(false),
-            activity_hidden: clean_hidden(
-                &values
-                    .get("activityHidden")
-                    .and_then(Value::as_array)
-                    .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>())
-                    .unwrap_or_default(),
-            ),
+            activity_hidden: clean_hidden(&strings("activityHidden")),
         }
     }
 
@@ -456,6 +453,7 @@ impl MacSettings {
                 ("candidateTone", Value::from(tone.as_str()))
             }
             Change::FestivalOutfits(on) => ("festivalOutfits", Value::from(*on)),
+            Change::FestivalsSkipped(ids) => ("festivalsSkipped", Value::from(ids.clone())),
             Change::Palette(palette) => {
                 check(palette, &PALETTES)?;
                 ("candidatePalette", Value::from(palette.as_str()))
@@ -586,7 +584,8 @@ impl<R: Registry> SettingsStore for WindowsSettings<R> {
             candidate_picture: r.get_dword("CandidatePicture")?.is_none_or(|v| v != 0),
             mode_hint: r.get_dword("ModeHint")?.is_none_or(|v| v != 0),
             tone: None,
-            festival_outfits: None,
+            festival_outfits: r.get_dword("FestivalOutfits")?.is_none_or(|v| v != 0),
+            festivals_skipped: r.get_strings("FestivalsSkipped")?.unwrap_or_default(),
             palette: None,
             glass_shape: None,
             desk_pets: r.get_dword("DeskPets")?.is_none_or(|v| v != 0),
@@ -619,8 +618,9 @@ impl<R: Registry> SettingsStore for WindowsSettings<R> {
             Change::CandidateFace(face) => r.set_dword("CandidateFace", u32::from(*face == Face::Pixel))?,
             Change::CandidatePicture(on) => r.set_dword("CandidatePicture", u32::from(*on))?,
             Change::ModeHint(on) => r.set_dword("ModeHint", u32::from(*on))?,
+            Change::FestivalOutfits(on) => r.set_dword("FestivalOutfits", u32::from(*on))?,
+            Change::FestivalsSkipped(ids) => r.set_strings("FestivalsSkipped", ids)?,
             Change::Tone(_) => return Err(SettingsError::Unsupported("light and dark")),
-            Change::FestivalOutfits(_) => return Err(SettingsError::Unsupported("the festival outfits")),
             Change::InputMode(_) => return Err(SettingsError::Unsupported("the input mode")),
             Change::Palette(_) => return Err(SettingsError::Unsupported("the colour family")),
             Change::GlassShape(_) => return Err(SettingsError::Unsupported("the glass shape")),
