@@ -69,6 +69,7 @@ python3 scripts/skins.py copy "$DEST_APP/Contents/Resources"
 
 # Sanity checks required before SteamPipe upload:
 [ -n "${MEOWPUUT_DEV_PACKAGE:-}" ] || python3 scripts/skins.py check "$DEST_APP/Contents/Resources" "$DEST_APP/Contents/Resources/Meowpuut.app/Contents/Resources"
+python3 -I Engine/scripts/packed_lexicon.py packed "${MEOWPUUT_LEXICON_DIR:-$PWD/.build/macos-lexicon}" "$DEST_APP"
 [ -f "$DEST_APP/Contents/MacOS/libsteam_api.dylib" ] || { echo "error: 缺少 libsteam_api.dylib" >&2; exit 1; }
 if find "$STAGE" -name "steam_appid.txt" | grep -q .; then
   echo "error: steam_appid.txt 不得包含在 Steam depot 中" >&2

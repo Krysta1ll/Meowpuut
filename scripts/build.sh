@@ -24,6 +24,7 @@ mkdir -p .build "$APP/Contents/MacOS" "$APP/Contents/Resources/Modules"
 if [ -z "${MEOWPUUT_LEXICON_DIR:-}" ]; then
   bash Engine/scripts/build-lexicon.sh "$LEXICON"
 fi
+python3 -I Engine/scripts/packed_lexicon.py current "$LEXICON"
 for file in mimo_base.bin mimo_jp.bin associations.json; do
   cp "$LEXICON/$file" "$APP/Contents/Resources/"
 done
@@ -80,6 +81,7 @@ lipo -create "${SLICES[@]}" -output "$APP/Contents/MacOS/Meowpuut"
 strip -x "$APP/Contents/MacOS/Meowpuut"
 # Ad-hoc signature for local use. scripts/notarize-macos.sh re-signs with Developer ID and the hardened runtime.
 codesign --force --sign - "$APP"
+python3 -I Engine/scripts/packed_lexicon.py packed "$LEXICON" "$APP"
 echo "已構建：$APP"
 if [ "${1:-}" = "--test" ]; then
   # Uses its own settings and a temporary folder; the installed input method is not touched.

@@ -9,6 +9,7 @@ BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.
 BUILD_ID=$(printf '26A%03d' "$BUILD")
 LABEL="${MEOWPUUT_RELEASE_LABEL:-Sill-$BUILD_ID}${MEOWPUUT_DEV_PACKAGE:+-dev}"
 [ -n "${MEOWPUUT_DEV_PACKAGE:-}" ] || python3 scripts/skins.py check "$APP/Contents/Resources"
+python3 -I Engine/scripts/packed_lexicon.py packed "${MEOWPUUT_LEXICON_DIR:-$PWD/.build/macos-lexicon}" "$APP"
 ARCH=universal
 OUT="${MEOWPUUT_RELEASE_DIR:-$PWD/.build/releases}"
 STAGE="$(mktemp -d "$PWD/.build/package-stage.XXXXXX")"
