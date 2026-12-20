@@ -354,6 +354,10 @@ MOUSE=420,330 bash scripts/windows-vm.sh show hover --candidates '喵,貓,毛'  
 
 這台虛擬機能證明的：Windows 的 Direct2D、DirectWrite（微軟正黑體）、WIC 讀 PNG、分層視窗的透明與陰影、DPI 縮放後的排版、滑鼠點擊範圍，在真的 Windows 上的樣子；排版測試在 Windows 上通過。不能證明的：畫面是 QEMU 的 ramfb，Windows 用基本顯示卡驅動，沒有 GPU（候選窗本來就用軟體繪製，影響不大）；x64 程式跑在 Windows 的 x64 模擬下，速度不代表實機；只有一個 1024 × 768 的螢幕，沒有測不同 DPI 的兩個螢幕之間移動，200 % 也放不下；顯示比例是用 `LogPixels` 設的整體比例，不是每個螢幕各自的設定。
 
+### 在 Parallels 裡跑冒煙測試
+
+已經有裝好 Windows 的 Parallels 虛擬機時，不必另建上面那台。`bash scripts/windows-parallels.sh run` 把測試放進一張光碟映像，用 `prlctl` 在 Windows 裡執行，再把截圖和報告拿回 `.build/windows-parallels/results/`。`prlctl exec` 不能用時（版本、試用或沒裝 Parallels Tools），改用 `media` 做出映像，在 Windows 裡打開光碟、執行 `smoke.cmd`，結果在「文件」的 `Meowpuut-Smoke`。兩種方式跑的是同一支 `scripts/windows-vm/smoke.ps1`：排版測試、14 種候選窗畫面，以及停手後的 CPU 用量。它不安裝輸入法。
+
 ## 尚未完成
 
 - 沒有數位簽章。SmartScreen 會先擋，公司管理的電腦可能不允許安裝。
