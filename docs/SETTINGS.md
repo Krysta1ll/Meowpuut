@@ -40,7 +40,7 @@ macOS 版喵撲的輸入法設定存在一個 JSON 檔，供另一個配套 app 
 | `candidateCount` | 整數 | 收合時顯示幾個候選：5、7、9 | `7` |
 | `candidateDirection` | 字串 | 收合時的方向：`row`（橫式）或 `column`（直式） | `row` |
 | `candidateFace` | 字串 | 字景候選字的字體：`clear`（系統字）或 `pixel`（像素字） | `clear` |
-| `candidatePicture` | 布林 | 字景和回家右端的風景 | `true` |
+| `candidatePicture` | 布林 | 字景和回家候選列上方的風景和小貓 | `true` |
 | `modeHint` | 布林 | 換中英時在游標旁顯示「中」或「英」 | `true` |
 | `glassStrength` | 字串 | 玻璃強度 | `balanced` |
 | `glassShape` | 字串 | 造型 | `capsule` |
