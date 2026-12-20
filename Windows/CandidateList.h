@@ -58,7 +58,7 @@ public:
     void clear();
 
     bool empty() const { return items_.empty(); }
-    bool isOpen() const { return open_; }
+    bool isOpen() const;
     const Candidate &item(std::size_t index) const { return items_.at(index); }
     const std::vector<Candidate> &items() const { return items_; }
     std::optional<std::size_t> selected() const;
@@ -94,7 +94,7 @@ private:
     std::vector<Candidate> items_;
     std::string input_;
     MPNSession *session_ = nullptr;
-    bool simplified_ = false, open_ = false;
+    bool simplified_ = false;
     Act act_ = Act::Rest;
     std::uint64_t revision_ = 1, acts_ = 0;
 };

@@ -119,7 +119,6 @@ void CandidateList::sync(const Snapshot &snapshot, MPNSession *session, bool cho
     items_ = snapshot.candidates;
     session_ = session;
     give(false);
-    open_ = false;
 }
 
 void CandidateList::clear() {
@@ -127,7 +126,6 @@ void CandidateList::clear() {
     items_.clear();
     input_.clear();
     session_ = nullptr;
-    open_ = false;
     ++revision_;
 }
 
@@ -159,6 +157,9 @@ std::optional<std::size_t> CandidateList::selected() const {
     if (index < 0 || static_cast<std::size_t>(index) >= items_.size()) return std::nullopt;
     return static_cast<std::size_t>(index);
 }
+
+// Escape is the window's own key only while the panel is open.
+bool CandidateList::isOpen() const { return takes(0xff1b, false); }
 
 bool CandidateList::takes(std::uint32_t keysym, bool shift) const {
     return !items_.empty() && mp_cand_takes(window_.get(), keysym, shift ? 1 : 0) != 0;
@@ -197,10 +198,9 @@ void CandidateList::scroll(int rows) {
 ui::ListLayout CandidateList::layout() {
     MPCandLayout raw{};
     mp_cand_layout(window_.get(), &raw);
-    open_ = raw.open != 0;
     ui::ListLayout out;
     out.size = {raw.width, raw.height};
-    out.open = open_;
+    out.open = raw.open != 0;
     out.change = static_cast<ui::ListChange>(raw.change);
     out.total = raw.total;
     out.totalRight = raw.total_right;
