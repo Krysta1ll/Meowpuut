@@ -83,7 +83,8 @@ export function tokensOf(key: PageSkin, palette: string | null, dark: boolean): 
   return { paper, paper2, ink, mute, accent: stamp, on: "#FFFFFF", pa: mix(pill, "#FFFFFF", 0.18), pb: pill, tint: pill, gold: stamp };
 }
 
-const ROUND = '"Meowpuut Paper Round", ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif';
+// The system's face for the script: one that lacks characters would leave a line in two weights.
+const round = (): string => `ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, ${t('"PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei"', '"PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei"')}, sans-serif`;
 const PIXEL = '"Meowpuut Pixel A", ui-monospace, monospace';
 
 /** Dresses `target` (the page, or one preview card) in a skin. */
@@ -94,7 +95,7 @@ export function applySkin(target: HTMLElement, key: PageSkin, palette: string | 
   for (const [name, value] of Object.entries(tk)) st.setProperty(`--${name}`, value);
   st.setProperty("--r", `${s.r}px`);
   st.setProperty("--line", `${s.line}px`);
-  st.setProperty("--face", s.face === "pixel" ? PIXEL : ROUND);
+  st.setProperty("--face", s.face === "pixel" ? PIXEL : round());
   target.classList.remove("sk-daily", "sk-glyph", "w-paper", "w-glyph", "f-pixel", "f-round", "mat-glass", "mat-glyph");
   target.classList.add(`sk-${key}`, `w-${s.world}`, `f-${s.face}`, `mat-${s.mat}`);
 }

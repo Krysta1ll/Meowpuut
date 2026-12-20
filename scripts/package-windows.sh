@@ -21,6 +21,9 @@
 # mimo_base.bin and native-japanese.tsv
 # (MEOWPUUT_LEXICON_DIR, default Engine/.build/lexicon). The packages are not signed.
 #
+# The desktop App (meowpuut-companion.exe) lies at the top of each package, beside Install.cmd. Build it first with
+# scripts/build-companion-windows.sh, which leaves it in .build/companion-windows/<arch>/.
+#
 # It fails without every signed skin package (scripts/skins.py); with MEOWPUUT_DEV_PACKAGE=1 it makes packages to try
 # without them, named -dev.
 set -euo pipefail
@@ -68,6 +71,7 @@ for ARCH in x64 arm64; do
     cp "$OUT/build/$dll_arch/MeowpuutTextService.dll" "$STAGE/$dll_arch/"
   done
   cp "$OUT/build/desk-${ARCH}/MeowpuutDesk.exe" "$STAGE/${ARCH}/"
+  cp ".build/companion-windows/${ARCH}/"* "$STAGE/"
   cp -R Windows/UI/Assets "$STAGE/Assets"
   cp "$OUT/build/desk-${ARCH}/Assets/"*.png "$STAGE/Assets/"
   cp -R "$OUT/skins/Skins" "$STAGE/Skins"
@@ -115,9 +119,11 @@ ${ARM_NOTE}
 
 安裝也會開啟桌面寵物「貓窩」（\`${ARCH}\\MeowpuutDesk.exe\`），並設成登入 Windows 時自動開啟（目前使用者的 \`HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\`，名稱 \`MeowpuutDesk\`）。米米莫和莫莫從系統匣的喵撲圖示出門，在視窗上緣和工作列上生活；游標在貓身上停一下才能點。不想要時，在貓或系統匣圖示上按右鍵，選「設定 › 關閉桌面貓」。
 
+桌面 App「喵撲」是 \`meowpuut-companion.exe\`，雙擊打開，有首頁、行旅、衣櫥、書架、小貓和設定六個房間。它不會另外安裝，所以請把解壓後的資料夾留著。它需要 Microsoft Edge WebView2；Windows 11 已經內建，Windows 10 打不開時請從微軟網站安裝。
+
 移除：雙擊同一個資料夾裡的 \`Uninstall.cmd\`。它也會關掉貓窩、拿掉登入項目。
 
-DLL、貓窩和安裝腳本都沒有數位簽章。SmartScreen 可能先擋下 \`Install.cmd\`，要按「其他資訊」→「仍要執行」；公司管理的電腦可能完全不允許。
+DLL、貓窩、桌面 App 和安裝腳本都沒有數位簽章。SmartScreen 可能先擋下 \`Install.cmd\`，要按「其他資訊」→「仍要執行」；公司管理的電腦可能完全不允許。
 
 ## 建置方式
 

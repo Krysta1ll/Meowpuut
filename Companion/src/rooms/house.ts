@@ -775,7 +775,8 @@ export class House {
   private cats(): HTMLElement[] {
     const { hx, ground: g, sign } = this.art.plan.cats;
     const trips = (this.lounge?.state.expeditionSlots ?? []).slice(0, this.lounge?.unlockedSlots).slice(0, 2);
-    const rows = trips.map((slot) => {
+    // The places nobody has gone to are one row between them.
+    const rows = trips.filter((slot, i) => slot || i === trips.indexOf(slot)).map((slot) => {
       const place = slot && this.lounge!.places.find((p) => p.id === slot.placeId);
       return slot && place
         ? rw(`${t("遠征", "远征")}　${esc(tt(place.name))}`, px(t(`還要 ${fmt(Math.max(0, slot.needChars - slot.walkedChars))} 字`, `还要 ${fmt(Math.max(0, slot.needChars - slot.walkedChars))} 字`)))

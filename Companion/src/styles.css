@@ -11,13 +11,6 @@
 .c0 { --c: var(--cat-0); } .c1 { --c: var(--cat-1); } .c2 { --c: var(--cat-2); } .c3 { --c: var(--cat-3); } .c4 { --c: var(--cat-4); }
 .c5 { --c: var(--cat-5); } .c6 { --c: var(--cat-6); } .c7 { --c: var(--cat-7); } .c8 { --c: var(--cat-8); } .c9 { --c: var(--cat-9); }
 
-/* jf open 粉圓 2.1 subset (SIL OFL 1.1 + Kosugi Maru Apache-2.0): shared rounded paper face on macOS & Windows. */
-@font-face {
-  font-family: "Meowpuut Paper Round";
-  src: url("../../Resources/Fonts/MeowpuutPaperRound.ttf") format("truetype");
-  font-display: swap;
-}
-
 :root { color-scheme: light dark; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }

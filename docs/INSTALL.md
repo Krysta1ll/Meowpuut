@@ -29,6 +29,8 @@ iPhone、iPad 的正式版在 [App Store](https://apps.apple.com/app/apple-store
 - [Meowpuut-Sill-26A038-universal.dmg](https://github.com/Krysta1ll/Meowpuut/releases/download/macos-sill-26a038/Meowpuut-Sill-26A038-universal.dmg)：紙箱安裝盤，適合首次安裝。
 - [Meowpuut-Sill-26A038-universal.pkg](https://github.com/Krysta1ll/Meowpuut/releases/download/macos-sill-26a038/Meowpuut-Sill-26A038-universal.pkg)：安裝套件。
 
+想要有六個房間的桌面 App「喵撲」，下載 [Meowpuut-Companion-Sill-26A038-universal.dmg](https://github.com/Krysta1ll/Meowpuut/releases/download/macos-sill-26a038/Meowpuut-Companion-Sill-26A038-universal.dmg)，把它拖進「應用程式」。裡面附了桌面貓窩，沒有附輸入法；要打字，請再用上面兩種方式之一安裝輸入法。
+
 ### 用安裝盤
 
 打開 `.dmg`，把紙箱裡的 **Meowpuut** 拖到右邊的「輸入法」。這個捷徑指向 `/Library/Input Methods`，不是「應用程式」。Finder 可能要你輸入管理員密碼。如果系統的輸入法資料夾還不存在，改用安裝套件，它會建立資料夾。
@@ -49,7 +51,7 @@ iPhone、iPad 的正式版在 [App Store](https://apps.apple.com/app/apple-store
 
 ### 沒有公證
 
-這個安裝包沒有用 Developer ID 簽署，也沒有經過 Apple 公證，App 只有本機的 ad-hoc 簽署。從瀏覽器下載後，macOS 可能不讓你打開。
+安裝包和桌面 App 都沒有用 Developer ID 簽署，也沒有經過 Apple 公證，只有本機的 ad-hoc 簽署。從瀏覽器下載後，macOS 可能不讓你打開。
 
 請先用 `SHA256SUMS.txt` 核對檔案（見[下面](#核對下載的檔案)）。決定要試的話，照 [Apple 的說明](https://support.apple.com/en-hk/102445)在系統設定的「隱私權與安全性」允許這一次打開。不要關掉整台電腦的 Gatekeeper 或 SIP。系統還是拒絕的話，請把完整的提示回報給我們；也可以自己從原始碼建置。
 
@@ -79,7 +81,7 @@ iPhone、iPad 的正式版在 [App Store](https://apps.apple.com/app/apple-store
 - 一般的電腦（Intel、AMD）：下載 [Meowpuut-Porch-26A005-x64.zip](https://github.com/Krysta1ll/Meowpuut/releases/download/windows-porch-26a005/Meowpuut-Porch-26A005-x64.zip)。
 - Arm 處理器的電腦（例如 Snapdragon 筆電）：下載 [Meowpuut-Porch-26A005-arm64.zip](https://github.com/Krysta1ll/Meowpuut/releases/download/windows-porch-26a005/Meowpuut-Porch-26A005-arm64.zip)。它只在原生 Arm64 的程式裡有效，像記事本、Edge、檔案總管、終端機；在模擬執行的 x64 程式裡打不出中文。
 
-整個解壓縮後執行 `Install.cmd`，同意系統要的管理員權限。裝好後按 Windows 鍵＋空白鍵切到「喵撲拼音」或「喵撲注音」。移除用同一個資料夾裡的 `Uninstall.cmd`。這個安裝包沒有簽署，Windows 可能會先跳出警告。
+整個解壓縮後執行 `Install.cmd`，同意系統要的管理員權限。裝好後按 Windows 鍵＋空白鍵切到「喵撲拼音」或「喵撲注音」。桌面 App「喵撲」是同一個資料夾裡的 `meowpuut-companion.exe`，雙擊打開，請把解壓後的資料夾留著。移除用同一個資料夾裡的 `Uninstall.cmd`。這個安裝包沒有簽署，Windows 可能會先跳出警告。
 
 裝錯版本時，安裝程式會先停下來告訴你該下載哪一個。
 
