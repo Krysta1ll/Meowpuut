@@ -96,9 +96,8 @@ fn update_key() {
     println!("cargo:rerun-if-changed={FILE}");
     let key = match std::fs::read_to_string(FILE) {
         Ok(text) => {
-            let text = text.trim();
-            assert!(text != TEST, "{FILE} holds the public test key");
-            let bytes = base64(text).filter(|b| b.len() == 32).unwrap_or_else(|| panic!("{FILE} is not 32 bytes in base64"));
+            let bytes = base64(text.trim()).filter(|b| b.len() == 32).unwrap_or_else(|| panic!("{FILE} is not 32 bytes in base64"));
+            assert!(Some(&bytes) != base64(TEST).as_ref(), "{FILE} holds the public test key");
             format!("Some({bytes:?})")
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => "None".to_owned(),
