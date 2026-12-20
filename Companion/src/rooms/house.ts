@@ -585,7 +585,8 @@ export class House {
     n.className = "swatch";
     n.style.cssText = `width:${w}px;height:${h}px`;
     const c = candidates({ ...lookOf(id), column: false, picture: id !== "home", size: "standard", count: 5 }, isDark() ? "dark" : "light", "sushi");
-    c.style.cssText += `;position:absolute;right:${w > 120 ? 16 : 5}px;bottom:2px;transform:scale(${Math.min(1, (h - 2) / parseFloat(c.style.height))});transform-origin:100% 100%`;
+    // In the small one the cats sit right of the flag over its corner.
+    c.style.cssText += `;position:absolute;right:${w > 120 ? 16 : -34}px;bottom:2px;transform:scale(${Math.min(1, (h - 2) / parseFloat(c.style.height))});transform-origin:100% 100%`;
     n.append(c);
     return n;
   }
