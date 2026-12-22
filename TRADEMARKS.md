@@ -7,7 +7,6 @@ MIT 授權只涵蓋程式碼和資料，不授權使用這些名稱和標誌。
 可以：
 
 - 用這些名稱如實說明你在講的是喵撲，例如評測、教學、「相容於喵撲的皮膚」、「改自喵撲」。
-- 從這個倉庫建置喵撲自己用。
 
 不可以，除非先取得書面同意：
 
@@ -22,7 +21,7 @@ MIT 授權只涵蓋程式碼和資料，不授權使用這些名稱和標誌。
 
 The MIT License covers the code and data only. It does not grant permission to use these names or marks.
 
-You may use the names to say truthfully that you are referring to Meowpuut, for example in reviews, tutorials, "skins for Meowpuut" or "based on Meowpuut", and you may build Meowpuut from this repository for your own use.
+You may use the names to say truthfully that you are referring to Meowpuut, for example in reviews, tutorials, "skins for Meowpuut" or "based on Meowpuut".
 
 Without written permission first, you may not release a modified version, another app, a website, an account or merchandise under these names, names close to them, or this icon, and you may not suggest that your work comes from or is endorsed by Meowpuut.
 
