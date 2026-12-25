@@ -1,6 +1,6 @@
 # 喵撲的隱私政策
 
-最後更新：2026 年 12 月 20 日
+最後更新：2026 年 12 月 25 日
 
 喵撲（Meowpuut）是一個鍵盤。這份說明適用於 iOS、iPadOS、macOS、Android 和 Windows 的喵撲。
 
@@ -11,7 +11,8 @@
 ## 鍵盤看得到什麼，拿它做什麼
 
 - 按鍵只在裝置上用來算出候選字。啟用選詞記憶時，鍵盤會在本機保留已確認的選詞資料。
-- 英文候選（iOS、Android）：鍵盤讀游標前的文字，只把正在打的字和它前面最多兩個字（含它們之間的句號、問號）交給本機的喵撲引擎，算出補完、拼字更正和下一個字；數字、中文和更早的文字不交出去。只在記憶體裡算，不寫檔、不記錄、不上傳。密碼、電子郵件和網址欄位不給候選。字只有在你點了候選才會換，空白鍵和換行照常輸入，不自動改字。
+- 英文候選（iOS、Android）：鍵盤讀游標前的文字，只把正在打的字和它前面最多兩個字（含它們之間的句號、問號）交給本機的喵撲引擎，算出補完、拼字更正和下一個字；算英文候選時，數字、中文和更早的文字不用。只在記憶體裡算，不寫檔、不記錄、不上傳。密碼、電子郵件和網址欄位不給候選。字只有在你點了候選才會換，空白鍵和換行照常輸入，不自動改字。
+- 中文候選（iOS、Android）：開始打一個新的詞時，鍵盤會讀游標前面的文字，交給本機的引擎，讓候選字接得上前文。只在記憶體裡算，不寫檔、不記錄、不上傳。
 - iOS 的「允許完整取用」可選。自訂按鍵聲、鍵盤震動和 iCloud 選詞同步需要開啟。基本打字和本機選詞記憶可以離線使用。
 - iOS 和 Android 的小貓好感度與行旅統計、macOS 和 Windows 的打字紀錄，只在本機記輸入量、日子和互動次數，這些紀錄沒有輸入內容。
 - 不用帳號就能打字，喵撲 ID 由你決定要不要綁定。沒有廣告，沒有分析或追蹤工具。除了 Steam 版內含 Valve 的 Steamworks SDK（只用在成就、好友狀態和選用的 Steam 雲端，見下方），沒有第三方的 SDK。
@@ -23,6 +24,8 @@
 - **Android 選詞記憶**：記住你確認上屏的中文候選及對應讀音和次數。密碼欄和要求停用個人化的欄位不使用這些記錄，也不會新增記錄。
 - **自訂詞庫（iOS、Android）**：手動新增的詞和讀音存於本機設定，並依完整讀音顯示候選。可逐筆編輯或刪除，清除選詞記錄後仍會保留。iCloud 選詞同步僅涵蓋前述中文選詞記錄。
 - **行旅統計（iOS、Android）**：喵撲 App 的統計頁把貓咪紀錄累加成一份只增不減的帳本，存在這台裝置上：打字的字數總計、有打字的日子（只記是哪一天，用本地的日序號）、當天字量的級距（五級）、當天是哪隻貓在、一天裡的哪個時段、兩隻貓的互動次數與熟度；旅程走了多遠由字數算出，不另外存。不記你打的字、不記是在哪個 App 打的、不記每次打字的時間點。這份帳本不連網、不拿去分析；在設定裡清除貓咪紀錄時一併清空，旅程也回到起點。iOS 沒開「允許完整取用」時，鍵盤不會把這些交給 App。
+- **成就（iOS、Android）**：只記數字：每種打法打了多少字、最近八天各打了多少、最快的紀錄、用過哪幾個顏文字，和某件事有沒有發生過，例如打出 GG。打的字只在記憶體裡看一眼，不存下來；密碼和電話欄位完全不算。App 另外記下拿到的成就和日期、穿過哪些皮膚、哪天打開過。都存在這台裝置上，不上傳。清除小貓紀錄時，計數一併清空，拿到的成就會留著。iOS 沒開「允許完整取用」時，鍵盤不會把計數交給 App。
+- **鍵盤記錄（iOS）**：最近幾百次叫出鍵盤的時間、花了多久、剩下多少記憶體和穿的皮膚，用來查鍵盤為什麼沒出現。裡面沒有你打的字，也沒有你在哪個 App 打字。只有你自己在「設定」的「關於」按「分享」時，才會離開這台裝置。
 - **打字紀錄（macOS、Windows）**：輸入法把送出的字數累加到同一種只增不減的帳本，存在這台電腦你自己的使用者資料夾（macOS 是 `~/Library/Application Support/Meowpuut/`，Windows 是 `%LOCALAPPDATA%\Meowpuut\`）：字數總計、有打字的日子（只記是哪一天，用本地的日序號）、當天字量的級距（五級）、一天裡的哪個時段，以及候選窗上有沒有貓。不記你打的字、不記是在哪個程式打的、不記每次打字的時間點；檔案分批寫入（大約每分鐘一次，以及切換輸入法或離開輸入欄位時），不會每按一鍵就寫。Windows 在商店 App（AppContainer）、安全桌面、密碼欄和唯讀欄位裡不記。這份帳本不連網、不拿去分析。macOS 在喵撲設定的「選詞記憶」頁、Windows 在工作列輸入指示的右鍵選單可以清除；Windows 移除喵撲時一併刪除。
 - **設定**：外觀、輸入方式、繁體或簡體等你自己調過的選項。
 - **桌面貓（macOS、Windows 的 Steam 版）**：輸入法每次按鍵後，只告訴同一台電腦上的桌面貓程序「喵撲貓窩」幾個累計數字（按了幾下、送出幾次、送出幾個字）、是否正在組字、組字起點的粗略位置（對齊 8 點的格子）、在哪個螢幕，以及候選窗是否展開、在上方還是下方。不含你打的字、不含按了哪個鍵、不含游標的確切位置或時間。這些只在這台電腦上的兩個喵撲程式之間傳遞（macOS 會檢查雙方的程式簽章），貓窩只在記憶體裡拿來讓貓陪你走，不寫檔、不上傳；貓窩回給輸入法的只有「哪幾隻貓在桌面上」。在密碼欄裡不傳。
@@ -40,7 +43,7 @@ iOS 與 Android 的喵撲宿主 App，以及 macOS 與 Windows 的陪伴 App「�
 這些功能連到 `meowpuut.com`。鍵盤不會用到它們，不用也能打字。
 
 - **喵撲 ID（選用）**：你綁定時，App 送出這台裝置產生的公鑰、裝置型號、App 版本，以及一份資格證明（iOS 是 App Store 的證明，Android 是啟用憑證）。證明只存摘要，不存原文。帳號在網站上註冊，網站另外存你的信箱和顯示名稱，見 <https://meowpuut.com/privacy>。綁定後，主機存裝置的公鑰、名稱、App 版本、建立時間和最後連線時間。
-- **解除綁定**：主機會刪掉這台裝置的資料，只留公鑰的編號，以及留 90 天的安全記錄。解除綁定不會收回公開的家，請先在串門那一頁收回，再解除綁定。刪除帳號要在網站上做。
+- **解除綁定**：主機會刪掉這台裝置的資料，只留公鑰的編號，以及留 90 天的安全記錄。解除綁定時，公開的家會一併收回。刪除帳號要在網站上做。
 - **公開小貓的家（選用）**：你按下公開後，家裡的擺設等內容會做成一份快照存到主機，拿到代碼的人都能看。收回後，快照的內容會清空，代碼不能再用。去別人家時，App 送出你輸入的代碼。
 - **分享碼**：打開 App 或匯入主題時，App 會取一份不適合分享的作品清單（最多每 6 小時一次），只送出清單的序號。匯入短分享碼時，會送出那組碼來取得主題。
 - **檢舉**：你檢舉時，App 送出被檢舉的內容或代碼、你選的理由和你寫的備註。已綁定的裝置會附上裝置簽章，沒有綁定就不帶帳號。檢舉記錄留 90 天；被檢舉內容的副本在處理完之後再留 90 天。
@@ -82,7 +85,7 @@ macOS 與 Windows 的陪伴 App「喵撲」開著時，會向 `dl.meowpuut.com` 
 
 # Privacy Policy (English)
 
-Last updated: 20 December 2026
+Last updated: 25 December 2026
 
 Meowpuut (喵撲) is a keyboard. This policy covers Meowpuut on iOS, iPadOS, macOS, Android and Windows.
 
@@ -90,9 +93,15 @@ Meowpuut (喵撲) is a keyboard. This policy covers Meowpuut on iOS, iPadOS, mac
 
 **What the keyboard sees.** Key presses are used on the device to calculate candidates. When word-choice memory is enabled, the keyboard saves confirmed choices on the device. On iOS, "Allow Full Access" is optional and enables custom typing sounds, keyboard haptics and iCloud word-choice sync. Basic typing and local word-choice memory work offline. On iOS and Android, cat affinity and the journey statistics, and on macOS and Windows the typing records, use on-device counts of committed characters, days and pet interactions. You can type without an account; a Meowpuut ID is optional. There are no ads, analytics or trackers, and no third-party SDKs except Valve's Steamworks SDK in the Steam version, used only for achievements, friend status and the optional Steam Cloud (below).
 
+**Chinese candidates (iOS, Android).** When you begin a new word, the keyboard reads the text before the cursor and gives it to the engine on your device, so that candidates fit what comes before. This happens only in memory; nothing is written to a file, logged or uploaded. For English candidates, digits, Chinese and earlier text are not used.
+
 **What is stored on your device.** Depending on the platform, the keyboard may store confirmed word choices, their frequency, context and selected symbols to rank common candidates. You can turn memory off or clear it in settings. On Android, password fields and fields that disable personalized learning do not use or update memory. On Apple devices, local files may be included in system backups. Android app backup is disabled.
 
 **Journey statistics on iOS and Android.** The statistics page of the Meowpuut app adds the cats' records up into a ledger that only grows and is stored on this device: the total number of characters typed, the days on which you typed (only which day, as a local day number), that day's amount in five steps, which cat was there, the part of the day, and the cats' interaction counts and familiarity. How far the journey has gone is worked out from the character count and is not stored separately. It does not record what you type, which app you typed in, or when each keystroke happened. The ledger is never sent anywhere or analysed, and clearing the cat records in settings clears it too and sends the journey back to the start. On iOS, without "Allow Full Access" the keyboard does not hand these records to the app.
+
+**Achievements on iOS and Android.** Only numbers are kept: how many characters you typed with each input method, how many on each of the last eight days, your fastest records, which kaomoji you have used, and whether something has happened, such as typing GG. What you type is looked at in memory and not stored; password and phone fields are not counted at all. The app also keeps which achievements you earned and when, which skins you have worn and on which day it was last opened. All of it stays on this device. Clearing the cat records clears the counts; earned achievements stay. On iOS, without "Allow Full Access" the keyboard does not hand the counts to the app.
+
+**Keyboard log on iOS.** When the keyboard was opened the last few hundred times, how long it took, how much memory was free and which skin was on, to find out why a keyboard did not come up. It holds nothing you typed and not which app you typed in. It leaves this device only when you tap Share under Settings > About.
 
 **Typing records on macOS and Windows.** The input method adds the characters you commit to the same kind of ledger, kept in your own user folder on this computer (`~/Library/Application Support/Meowpuut/` on macOS, `%LOCALAPPDATA%\Meowpuut\` on Windows): the total number of characters, the days on which you typed (only which day, as a local day number), that day's amount in five steps, the part of the day, and whether the cats were on the candidate window. It does not record what you type, which program you typed in, or when each keystroke happened, and the file is written in batches (about once a minute, and when you switch input methods or leave a text field), never on every key. On Windows nothing is recorded in Store apps (AppContainer), on the secure desktop, or in password and read-only fields. The ledger is never sent anywhere or analysed. You can clear it on the "選詞記憶" page of Meowpuut's settings on macOS, and from the right-click menu of the input indicator on the taskbar on Windows; uninstalling Meowpuut on Windows deletes it.
 
@@ -113,7 +122,7 @@ Meowpuut (喵撲) is a keyboard. This policy covers Meowpuut on iOS, iPadOS, mac
 **Meowpuut ID, published homes, shares and reports (the Meowpuut app on iOS and Android).** These features connect to `meowpuut.com`. The keyboard does not use them, and you can type without them.
 
 - *Meowpuut ID (optional).* When you bind one, the app sends a public key made on this device, the device model, the app version and a proof of eligibility (from the App Store on iOS, the activation receipt on Android). We store only a digest of the proof, not the proof itself. Accounts are registered on the website, which also stores your email address and display name; see <https://meowpuut.com/privacy>. Once bound, the server keeps the device's public key, name, app version, creation time and last connection time.
-- *Unbinding.* The server deletes this device's data and keeps only the identifier of its public key and, for 90 days, the security record. Unbinding does not withdraw a published home: withdraw it on the visiting page first, then unbind. Accounts are deleted on the website.
+- *Unbinding.* The server deletes this device's data and keeps only the identifier of its public key and, for 90 days, the security record. Unbinding also takes down the home you published. Accounts are deleted on the website.
 - *Publishing your cats' home (optional).* When you publish, a snapshot of the home, such as its furniture, is stored on the server, and anyone with the code can see it. When you withdraw it, the snapshot's contents are cleared and the code stops working. When you visit someone, the app sends the code you typed.
 - *Share codes.* When you open the app or import a theme, the app fetches a list of works that are not suitable for sharing (at most once every 6 hours) and sends only the list's sequence number. Importing a short share code sends that code to get the theme.
 - *Reports.* When you report something, the app sends the reported content or code, the reason you chose and any note you wrote. A bound device signs the report; otherwise it carries no account. Reports are kept for 90 days, and the copy of the reported content for 90 days after the case is closed.
